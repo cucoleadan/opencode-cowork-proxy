@@ -1,6 +1,6 @@
 # OpenCode Cowork Proxy
 
-**Standard Node.js API proxy** — translates between Anthropic (`/v1/messages`) and OpenAI (`/v1/chat/completions`) formats.
+**Bun API proxy** — translates between Anthropic (`/v1/messages`) and OpenAI (`/v1/chat/completions`) formats.
 
 Claude normally speaks the Anthropic API format. OpenCode Go mostly speaks OpenAI-compatible API format. This proxy sits in the middle and translates between them.
 
@@ -30,7 +30,7 @@ These models are available at `https://opencode.ai/zen/v1/chat/completions` via 
 
 If you want the fastest working setup, use `mimo-v2.5-free` as the first model.
 
-1. Deploy this proxy to your server (see [Deploy as Standard Node.js App](#deploy-as-standard-nodejs-app)).
+1. Deploy this proxy to your server (see [Deploy](#deploy)).
 2. Copy your deployed proxy URL.
 3. In Claude, open **Configure third-party Inference**.
 4. Choose the gateway / third-party inference option.
@@ -98,7 +98,7 @@ Use `/go` for OpenCode Go. Use `/zen` only for Zen models listed as OpenAI-compa
 
 ## For Developers (OpenCode Cowork Proxy)
 
-Technically, this is a standard Node.js API proxy that lets Anthropic/Claude clients talk to OpenAI-compatible APIs, and lets OpenAI clients talk to Anthropic-compatible APIs.
+Technically, this is a Bun API proxy that lets Anthropic/Claude clients talk to OpenAI-compatible APIs, and lets OpenAI clients talk to Anthropic-compatible APIs.
 
 The default upstream is [OpenCode Go](https://opencode.ai/docs/go/#endpoints):
 
@@ -219,24 +219,24 @@ You can also configure Claude with a `claude.json` gateway entry. Replace the pr
 }
 ```
 
-## Deploy as Standard Node.js App
+## Deploy
 
-This is a standard Node.js project. Deploy it on any Node.js-compatible platform (VPS, Railway, Render, Fly.io, Docker).
+Deploy on any Bun-compatible platform (VPS, Railway, Render, Fly.io, Docker). Bun runs TypeScript natively — no build step needed.
 
 ### Quick start
 
 ```bash
 # Install dependencies
-npm install
+bun install
 
 # Development with hot reload
-npm run dev
+bun dev
 
-# Build for production
-npm run build
+# Type check (optional)
+bun run build
 
 # Start production server
-npm start
+bun start
 ```
 
 ### Docker deployment
@@ -252,8 +252,8 @@ docker run -d -p 3000:3000 opencode-proxy
 | Setting | Value |
 |---------|-------|
 | Port | `3000` (configurable via `PORT` env) |
-| Start command | `npm start` or `node dist/dev.js` |
-| Build command | `npm run build` |
+| Start command | `bun start` or `bun run src/index.ts` |
+| Build command | (none — Bun runs TypeScript natively) |
 
 ## Configuration
 
@@ -364,10 +364,10 @@ Cache hit tokens from OpenAI-compatible usage metadata are mapped back to Anthro
 ## Development
 
 ```bash
-npm install
-npm run dev      # development with hot reload
-npm test         # run tests
-npm run build    # production build
+bun install
+bun dev          # development with hot reload
+bun test         # run tests
+bun run build    # type check (optional)
 ```
 
 Project structure:

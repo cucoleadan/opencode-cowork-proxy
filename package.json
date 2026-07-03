@@ -2,25 +2,21 @@
   "name": "opencode-cowork-proxy",
   "version": "2.0.0",
   "type": "module",
-  "main": "dist/index.js",
   "scripts": {
-    "dev": "tsx watch src/dev.ts",
-    "build": "tsc",
-    "start": "node dist/dev.js",
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
     "deploy": "npx vercel --prod",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "build": "tsc",
+    "test": "bun test",
+    "test:watch": "bun test --watch"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "tsx": "^4.19.4",
-    "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.8.3"
   },
   "license": "MIT",
-  "description": "Bidirectional AI API translation gateway — standard Node.js deployment.",
+  "description": "Bidirectional AI API translation gateway — Hono on Bun.",
   "dependencies": {
-    "@hono/node-server": "^2.0.8",
     "hono": "^4.12.17"
   }
 }
