@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import { extractApiKey, validateApiKey, authErrorResponse } from './auth';
-import { formatAnthropicToOpenAI } from './translate/request/anthropic-to-openai';
-import { formatOpenAIToAnthropic } from './translate/request/openai-to-anthropic';
-import { formatOpenAIToAnthropic as toAnthropicResponse } from './translate/response/openai-to-anthropic';
-import { formatAnthropicToOpenAI as toOpenAIResponse } from './translate/response/anthropic-to-openai';
-import { streamOpenAIToAnthropic } from './translate/stream/openai-to-anthropic';
-import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai';
+import { extractApiKey, validateApiKey, authErrorResponse } from './auth.js';
+import { formatAnthropicToOpenAI } from './translate/request/anthropic-to-openai.js';
+import { formatOpenAIToAnthropic } from './translate/request/openai-to-anthropic.js';
+import { formatOpenAIToAnthropic as toAnthropicResponse } from './translate/response/openai-to-anthropic.js';
+import { formatAnthropicToOpenAI as toOpenAIResponse } from './translate/response/anthropic-to-openai.js';
+import { streamOpenAIToAnthropic } from './translate/stream/openai-to-anthropic.js';
+import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai.js';
 
 const GO_UPSTREAM = "https://opencode.ai/zen/go/v1";
 const ZEN_UPSTREAM = "https://opencode.ai/zen/v1";
@@ -101,7 +101,7 @@ async function handleRequest(request: Request): Promise<Response> {
       if (err) return authErrorResponse(err);
 
       if (fmt === "openai") {
-        const req = await request.json();
+        const req: any = await request.json();
         const originalModel = req.model;
         if (route.modelOverride) req.model = route.modelOverride;
         if (hasImages(req)) {
@@ -145,7 +145,7 @@ async function handleRequest(request: Request): Promise<Response> {
       if (err) return authErrorResponse(err);
 
       if (fmt === "anthropic") {
-        const req = await request.json();
+        const req: any = await request.json();
         const anthReq = formatOpenAIToAnthropic(req);
         const res = await fetch(`${upstream}/v1/messages`, {
           method: "POST",
@@ -183,7 +183,7 @@ async function handleRequest(request: Request): Promise<Response> {
       const res = fmt === "anthropic"
         ? await fetch(`${upstream}/v1/models`, {
             method: "GET",
-            headers: anthropicHeaders(request, key),
+            headers: anthropicHeaders(request, key!),
           })
         : await fetch(`${upstream}/models`, {
             method: "GET",
