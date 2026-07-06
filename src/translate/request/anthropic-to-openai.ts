@@ -1,4 +1,4 @@
-import { hashSystemPrompt } from '../../cache';
+import { hashSystemPrompt } from '../../cache.js';
 
 function translateImageBlock(part: any): any {
   const src = part.source;

@@ -1,20 +1,20 @@
 {
   "name": "opencode-cowork-proxy",
   "version": "2.0.0",
-  "main": "src/index.ts",
+  "type": "module",
   "scripts": {
-    "dev": "npx wrangler dev",
-    "deploy": "npx wrangler deploy",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "build": "tsc",
+    "test": "bun test",
+    "test:watch": "bun test --watch"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260504.1",
-    "vitest": "^3.2.4",
-    "wrangler": "^4.87.0"
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.8.3"
   },
   "license": "MIT",
-  "description": "Bidirectional AI API translation gateway for Cloudflare Workers. Anthropic↔OpenAI format bridge.",
+  "description": "Bidirectional AI API translation gateway — Hono on Bun.",
   "dependencies": {
     "hono": "^4.12.17"
   }
