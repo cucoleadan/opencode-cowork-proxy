@@ -6,6 +6,12 @@ import { formatOpenAIToAnthropic as toAnthropicResponse } from './translate/resp
 import { formatAnthropicToOpenAI as toOpenAIResponse } from './translate/response/anthropic-to-openai.js';
 import { streamOpenAIToAnthropic } from './translate/stream/openai-to-anthropic.js';
 import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai.js';
+import { formatResponsesToChat } from './translate/request/responses-to-chat.js';
+import { formatResponsesToAnthropic } from './translate/request/responses-to-anthropic.js';
+import { formatChatToResponses } from './translate/response/chat-to-responses.js';
+import { formatAnthropicToResponses } from './translate/response/anthropic-to-responses.js';
+import { streamChatToResponses } from './translate/stream/chat-to-responses.js';
+import { streamAnthropicToResponses } from './translate/stream/anthropic-to-responses.js';
 
 const GO_UPSTREAM = "https://opencode.ai/zen/go/v1";
 const ZEN_UPSTREAM = "https://opencode.ai/zen/v1";
@@ -118,6 +124,49 @@ function forwardUpstreamHeaders(upstreamRes: Response): Headers {
 }
 
 // ---------------------------------------------------------------------------
+// Responses API endpoint support detection
+// ---------------------------------------------------------------------------
+
+/**
+ * Cache whether an upstream supports the Responses API endpoint.
+ * Keyed by upstream base URL (e.g. https://opencode.ai/zen/go/v1).
+ */
+const responsesApiSupportCache = new Map<string, boolean | Promise<boolean>>();
+
+async function checkResponsesApiSupport(upstreamUrl: string, apiKey: string): Promise<boolean> {
+  const cached = responsesApiSupportCache.get(upstreamUrl);
+  if (cached !== undefined) return cached;
+
+  const probe = (async () => {
+    try {
+      // Lightweight GET probe with auth header
+      const res = await fetch(`${upstreamUrl}/responses`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      // 404/405 means endpoint not found → fallback needed
+      // Any other response (2xx, 4xx other than 404/405) means it exists
+      const supported = res.status !== 404 && res.status !== 405;
+      return supported;
+    } catch {
+      // Network error → assume not supported
+      return false;
+    }
+  })();
+
+  responsesApiSupportCache.set(upstreamUrl, probe);
+
+  try {
+    const result = await probe;
+    responsesApiSupportCache.set(upstreamUrl, result);
+    return result;
+  } catch {
+    responsesApiSupportCache.set(upstreamUrl, false);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
 
@@ -160,6 +209,7 @@ app.get('/', (c) => {
     endpoints: {
       '/v1/messages': 'Anthropic → upstream (translated if upstream=openai)',
       '/v1/chat/completions': 'OpenAI → upstream (translated if upstream=anthropic)',
+      '/v1/responses': 'OpenAI Responses → upstream (pass-through or Chat/Anthropic fallback)',
       '/v1/models': 'Model discovery proxy',
     },
   });
@@ -272,6 +322,99 @@ app.all('*', authMiddleware, async (c) => {
     return res;
   }
 
+  // ── POST /v1/responses (OpenAI Responses API) ────────────────────────
+  if (route.apiPath === '/v1/responses' && c.req.method === 'POST') {
+    const body: any = await c.req.json();
+
+    if (fmt === 'anthropic') {
+      // Responses → Anthropic Messages → upstream → Responses response
+      const anthBody = formatResponsesToAnthropic(body);
+      const res = await fetch(`${upstream}/v1/messages`, {
+        method: 'POST',
+        headers: buildAnthropicHeaders(c),
+        body: JSON.stringify(anthBody),
+      });
+
+      if (!res.ok) {
+        return new Response(await res.text(), {
+          status: res.status,
+          headers: forwardUpstreamHeaders(res),
+        });
+      }
+
+      if (anthBody.stream) {
+        const stream = streamAnthropicToResponses(
+          res.body as ReadableStream,
+          anthBody.model,
+        );
+        return new Response(stream, {
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+          },
+        });
+      }
+
+      const data: any = await res.json();
+      return c.json(formatAnthropicToResponses(data, anthBody.model));
+    }
+
+    // fmt === 'openai' — try pass-through first, fallback to Chat Completions
+    const supportsResponses = await checkResponsesApiSupport(upstream, c.var.apiKey);
+
+    if (supportsResponses) {
+      // Direct pass-through to upstream /v1/responses
+      const res = await fetch(`${upstream}/responses`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${c.var.apiKey}`,
+        },
+        body: JSON.stringify(body),
+      });
+      return res;
+    }
+
+    // Fallback: translate to Chat Completions
+    const originalModel = body.model;
+    if (route.modelOverride) body.model = route.modelOverride;
+
+    const chatBody = formatResponsesToChat(body);
+    const res = await fetch(`${upstream}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${c.var.apiKey}`,
+      },
+      body: JSON.stringify(chatBody),
+    });
+
+    if (!res.ok) {
+      return new Response(await res.text(), {
+        status: res.status,
+        headers: forwardUpstreamHeaders(res),
+      });
+    }
+
+    if (chatBody.stream) {
+      const stream = streamChatToResponses(
+        res.body as ReadableStream,
+        originalModel,
+      );
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      });
+    }
+
+    const data: any = await res.json();
+    return c.json(formatChatToResponses(data, originalModel));
+  }
+
   // ── GET /v1/models (model discovery) ─────────────────────────────────
   if (route.apiPath === '/v1/models' && c.req.method === 'GET') {
     const res =
@@ -309,6 +452,8 @@ app.all('*', authMiddleware, async (c) => {
         '/v1/messages': 'Anthropic → upstream (translated if upstream=openai)',
         '/v1/chat/completions':
           'OpenAI → upstream (translated if upstream=anthropic)',
+        '/v1/responses':
+          'OpenAI Responses → upstream (pass-through or Chat/Anthropic fallback)',
         '/v1/models': 'Model discovery proxy',
       },
     },

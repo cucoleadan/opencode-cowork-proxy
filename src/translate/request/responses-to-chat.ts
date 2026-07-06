@@ -1,0 +1,211 @@
+/**
+ * Converts OpenAI Responses API request to Chat Completions request.
+ *
+ * Responses API input can be a simple string or an array of items.
+ * Chat Completions uses a `messages` array.
+ */
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function inputItemToMessage(item: any): { role: string; content: any } | null {
+  if (!item || typeof item !== 'object') return null;
+
+  // Message-type item (e.g. { role: "user", content: "...", type: "message" })
+  if (item.type === 'message' || item.role) {
+    const role = mapRole(item.role || 'user');
+    if (!role) return null;
+
+    if (typeof item.content === 'string') {
+      return { role, content: item.content };
+    }
+    if (Array.isArray(item.content)) {
+      const parts = item.content.map((part: any) => {
+        if (part.type === 'text' && part.text) {
+          return { type: 'text', text: part.text };
+        }
+        if (part.type === 'image_url' || part.image_url) {
+          return { type: 'image_url', image_url: { url: part.image_url?.url || part.image_url } };
+        }
+        return null;
+      }).filter(Boolean);
+      return parts.length > 0 ? { role, content: parts } : null;
+    }
+    return null;
+  }
+
+  // input_text item
+  if (item.type === 'input_text' && item.text) {
+    return { role: 'user', content: item.text };
+  }
+
+  // input_image item
+  if (item.type === 'input_image' && item.image_url) {
+    return {
+      role: 'user',
+      content: [{ type: 'image_url', image_url: { url: item.image_url, detail: item.detail || 'auto' } }],
+    };
+  }
+
+  // item_reference — cannot translate contextually, skip
+  // file — could map to file-based content, but Chat Completions doesn't support it natively
+  return null;
+}
+
+function mapRole(role: string): string | null {
+  switch (role) {
+    case 'user':
+    case 'assistant':
+      return role;
+    case 'system':
+    case 'developer':
+      return 'system'; // Chat Completions uses "system" for both
+    default:
+      return null;
+  }
+}
+
+function formatToolsForChat(tools: any[] | undefined): any[] | undefined {
+  if (!Array.isArray(tools) || tools.length === 0) return undefined;
+
+  const chatTools = tools
+    .map((t: any) => {
+      if (!t || typeof t !== 'object') return null;
+
+      // Function-type tool
+      if (t.type === 'function' && (t.name || t.function?.name)) {
+        return {
+          type: 'function',
+          function: {
+            name: t.name || t.function?.name,
+            description: t.description || t.function?.description || '',
+            parameters: t.parameters || t.function?.parameters || { type: 'object', properties: {} },
+          },
+        };
+      }
+
+      // Web search, file search, code interpreter — not supported in Chat Completions tool format, skip
+      return null;
+    })
+    .filter(Boolean);
+
+  return chatTools.length > 0 ? chatTools : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+export function formatResponsesToChat(body: any): any {
+  const {
+    model,
+    input,
+    max_output_tokens,
+    temperature,
+    top_p,
+    stream,
+    stop,
+    tools,
+    tool_choice,
+    metadata,
+    seed,
+    user,
+  } = body;
+
+  // -- Build messages from input ------------------------------------------
+  let messages: any[] = [];
+
+  if (typeof input === 'string') {
+    // Simple string input → single user message
+    messages = [{ role: 'user', content: input }];
+  } else if (Array.isArray(input)) {
+    // Array of input items
+    const systemTexts: string[] = [];
+
+    for (const item of input) {
+      if (item.role === 'system' || item.role === 'developer') {
+        // Collect system messages separately
+        if (typeof item.content === 'string') {
+          systemTexts.push(item.content);
+        } else if (Array.isArray(item.content)) {
+          for (const part of item.content) {
+            if (part.type === 'text') systemTexts.push(part.text);
+          }
+        }
+        continue;
+      }
+
+      const msg = inputItemToMessage(item);
+      if (msg) messages.push(msg);
+    }
+
+    // Prepend system message if collected
+    if (systemTexts.length > 0) {
+      messages = [{ role: 'system', content: systemTexts.join('\n') }, ...messages];
+    }
+
+    // Collapse consecutive same-role messages (common in Responses API input)
+    messages = collapseSameRole(messages);
+
+    // If still empty after processing, fall back to empty user message
+    if (messages.length === 0) {
+      messages = [{ role: 'user', content: '' }];
+    }
+  } else {
+    // No input → empty user message
+    messages = [{ role: 'user', content: '' }];
+  }
+
+  // -- Build Chat Completions request -------------------------------------
+  const chatRequest: any = {
+    model,
+    messages,
+  };
+
+  if (max_output_tokens !== undefined) chatRequest.max_tokens = max_output_tokens;
+  if (temperature !== undefined) chatRequest.temperature = temperature;
+  if (top_p !== undefined) chatRequest.top_p = top_p;
+  if (stream !== undefined) chatRequest.stream = stream;
+  if (stop !== undefined) chatRequest.stop = Array.isArray(stop) ? stop : [stop];
+  if (tool_choice !== undefined) chatRequest.tool_choice = tool_choice;
+  if (metadata !== undefined) chatRequest.metadata = metadata;
+  if (seed !== undefined) chatRequest.seed = seed;
+  if (user !== undefined) chatRequest.user = user;
+
+  const formattedTools = formatToolsForChat(tools);
+  if (formattedTools) chatRequest.tools = formattedTools;
+
+  return chatRequest;
+}
+
+// ---------------------------------------------------------------------------
+// Internal
+// ---------------------------------------------------------------------------
+
+/**
+ * Collapse consecutive messages with the same role into a single message.
+ * OpenAI APIs are generally tolerant of this, but Anthropic is not. Since
+ * this translation is going to Chat Completions, it's a safety measure.
+ */
+function collapseSameRole(messages: any[]): any[] {
+  if (messages.length <= 1) return messages;
+
+  const result: any[] = [messages[0]];
+
+  for (let i = 1; i < messages.length; i++) {
+    const prev = result[result.length - 1];
+    const curr = messages[i];
+
+    if (prev.role === curr.role) {
+      // Merge content
+      const prevContent = typeof prev.content === 'string' ? prev.content : JSON.stringify(prev.content);
+      const currContent = typeof curr.content === 'string' ? curr.content : JSON.stringify(curr.content);
+      prev.content = prevContent + '\n' + currContent;
+    } else {
+      result.push(curr);
+    }
+  }
+
+  return result;
+}
