@@ -101,6 +101,7 @@ export function formatResponsesToChat(body: any): any {
   const {
     model,
     input,
+    instructions,
     max_output_tokens,
     temperature,
     top_p,
@@ -157,6 +158,11 @@ export function formatResponsesToChat(body: any): any {
     messages = [{ role: 'user', content: '' }];
   }
 
+  // -- Prepend `instructions` as system message if present ----------------
+  if (instructions && typeof instructions === 'string') {
+    messages = [{ role: 'system', content: instructions }, ...messages];
+  }
+
   // -- Build Chat Completions request -------------------------------------
   const chatRequest: any = {
     model,
@@ -168,7 +174,14 @@ export function formatResponsesToChat(body: any): any {
   if (top_p !== undefined) chatRequest.top_p = top_p;
   if (stream !== undefined) chatRequest.stream = stream;
   if (stop !== undefined) chatRequest.stop = Array.isArray(stop) ? stop : [stop];
-  if (tool_choice !== undefined) chatRequest.tool_choice = tool_choice;
+  if (tool_choice !== undefined) {
+    // Responses API: {"type":"function","name":"..."}  →  Chat Completions: {"type":"function","function":{"name":"..."}}
+    if (typeof tool_choice === 'object' && tool_choice.type === 'function' && tool_choice.name) {
+      chatRequest.tool_choice = { type: 'function', function: { name: tool_choice.name } };
+    } else {
+      chatRequest.tool_choice = tool_choice;
+    }
+  }
   if (metadata !== undefined) chatRequest.metadata = metadata;
   if (seed !== undefined) chatRequest.seed = seed;
   if (user !== undefined) chatRequest.user = user;

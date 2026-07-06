@@ -1,16 +1,23 @@
 /**
  * Transforms OpenAI Chat Completions SSE stream into OpenAI Responses API SSE stream.
  *
- * Chat Completions SSE (data: lines):
- *   {choices:[{delta:{content/role/tool_calls}}]}
- *   [DONE]
+ * Chat Completions SSE:
+ *   data: {"choices":[{"delta":{"role":"assistant","content":"..."}}]}
+ *   data: {"choices":[{"delta":{"tool_calls":[...]}}]}
+ *   data: [DONE]
  *
- * Responses API SSE (event: / data: pairs):
- *   response.created
- *   response.output_item.added
- *   response.output_text.delta
- *   response.function_call_arguments.delta
- *   response.completed
+ * Responses API SSE:
+ *   event: response.created
+ *   event: response.output_item.added       (message or function_call)
+ *   event: response.content_part.added       (for message items)
+ *   event: response.output_text.delta       (text tokens)
+ *   event: response.output_text.done
+ *   event: response.content_part.done
+ *   event: response.output_item.done
+ *   event: response.output_item.added       (next item, e.g. function_call)
+ *   event: response.function_call_arguments.delta
+ *   event: response.function_call_arguments.done
+ *   event: response.completed
  */
 
 let _counter = 0;
@@ -23,7 +30,6 @@ export function streamChatToResponses(
   model: string,
 ): ReadableStream {
   const responseId = uid('resp');
-  const msgId = uid('msg');
   const created_at = Math.floor(Date.now() / 1000);
 
   const enqueueSSE = (
@@ -37,60 +43,21 @@ export function streamChatToResponses(
 
   return new ReadableStream({
     async start(controller) {
-      let hasSentCreated = false;
-      let hasSentItemAdded = false;
-      let hasSentContentPart = false;
-      let textBuffer = '';
+      // ── State ──────────────────────────────────────────────────────────
+      let sentCreated = false;
+      /** Which item type is currently in progress: 'message' | 'tool_call' | null */
+      let currentItem: { type: 'message'; id: string; text: string }
+                      | { type: 'tool_call'; id: string; callId: string; name: string; args: string }
+                      | null = null;
+
       let finishReason: string | null = null;
       let lastUsage: any = null;
 
-      // Tool call tracking
-      let toolCallInProgress: any = null;      // current tool call being assembled
-      let toolCallArgBuffer = '';
-
-      const reader = chatStream.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      function flushTextDoneIfNeeded() {
-        if (textBuffer) {
-          enqueueSSE(controller, 'response.output_text.done', {
-            type: 'response.output_text.done',
-            text: textBuffer,
-            index: 0,
-          });
-          textBuffer = '';
-        }
-      }
-
-      function finishToolCallIfNeeded() {
-        if (toolCallInProgress) {
-          enqueueSSE(controller, 'response.function_call_arguments.done', {
-            type: 'response.function_call_arguments.done',
-            item_id: toolCallInProgress.call_id,
-            output_index: 0,
-            arguments: toolCallArgBuffer,
-          });
-          // Mark function_call item as completed
-          enqueueSSE(controller, 'response.output_item.done', {
-            type: 'response.output_item.done',
-            item: {
-              ...toolCallInProgress,
-              arguments: toolCallArgBuffer,
-              status: 'completed',
-            },
-          });
-          toolCallInProgress = null;
-          toolCallArgBuffer = '';
-          hasSentItemAdded = false; // Reset so next text block triggers new item
-        }
-      }
+      // ── SSE helpers ────────────────────────────────────────────────────
 
       function ensureCreated() {
-        if (!hasSentCreated) {
-          hasSentCreated = true;
-
-          // Emit response.created
+        if (!sentCreated) {
+          sentCreated = true;
           enqueueSSE(controller, 'response.created', {
             type: 'response.created',
             response_id: responseId,
@@ -107,149 +74,65 @@ export function streamChatToResponses(
         }
       }
 
-      function ensureItemAdded() {
+      /** Start (or switch to) a message item. Finishes any prior item first. */
+      function startMessageItem() {
         ensureCreated();
-        if (!hasSentItemAdded) {
-          hasSentItemAdded = true;
+        finishCurrentItem();
+
+        if (currentItem?.type !== 'message') {
+          const id = uid('msg');
+          currentItem = { type: 'message', id, text: '' };
+
           enqueueSSE(controller, 'response.output_item.added', {
             type: 'response.output_item.added',
-            item: {
-              id: msgId,
-              type: 'message',
-              status: 'in_progress',
-              role: 'assistant',
-              content: [],
-            },
+            item: { id, type: 'message', status: 'in_progress', role: 'assistant', content: [] },
           });
-        }
-      }
 
-      function ensureContentPart() {
-        ensureItemAdded();
-        if (!hasSentContentPart) {
-          hasSentContentPart = true;
           enqueueSSE(controller, 'response.content_part.added', {
             type: 'response.content_part.added',
-            part: {
-              type: 'output_text',
-              text: '',
-              annotations: [],
-            },
+            part: { type: 'output_text', text: '', annotations: [] },
             index: 0,
           });
         }
       }
 
-      function sendDelta(text: string) {
-        ensureContentPart();
-        textBuffer += text;
-        enqueueSSE(controller, 'response.output_text.delta', {
-          type: 'response.output_text.delta',
-          delta: text,
-          index: 0,
-        });
-      }
-
-      function sendToolCallDelta(delta: any, parsed: any) {
+      /** Start (or switch to) a function_call item. Finishes any prior item first. */
+      function startToolCallItem(callId: string, name: string) {
         ensureCreated();
+        finishCurrentItem();
 
-        const tc = delta.tool_calls?.[0];
-        if (!tc) return;
-
-        const callId = tc.id;
-
-        if (callId && (!toolCallInProgress || toolCallInProgress.call_id !== callId)) {
-          // New tool call — emit previous item done if any
-          if (hasSentItemAdded) {
-            flushTextDoneIfNeeded();
-          }
-
-          toolCallInProgress = {
-            id: callId || uid('fc'),
-            type: 'function_call',
-            name: tc.function?.name || '',
-            call_id: callId || uid('call'),
-            arguments: '',
-            status: 'in_progress',
-          };
-          toolCallArgBuffer = '';
+        if (currentItem?.type !== 'tool_call' || (currentItem as any).callId !== callId) {
+          currentItem = { type: 'tool_call', id: callId || uid('fc'), callId, name, args: '' };
 
           enqueueSSE(controller, 'response.output_item.added', {
             type: 'response.output_item.added',
-            item: { ...toolCallInProgress },
+            item: {
+              id: currentItem.id,
+              type: 'function_call',
+              name,
+              call_id: callId,
+              arguments: '',
+              status: 'in_progress',
+            },
           });
+        }
+      }
 
-          // If there was a text item in progress, mark it
-          if (hasSentItemAdded) {
-            enqueueSSE(controller, 'response.output_item.done', {
-              type: 'response.output_item.done',
-              item: {
-                id: msgId,
-                type: 'message',
-                status: 'completed',
-                role: 'assistant',
-                content: [{ type: 'output_text', text: textBuffer, annotations: [] }],
-              },
+      /** Gracefully finish whatever item is in progress. */
+      function finishCurrentItem() {
+        if (!currentItem) return;
+
+        if (currentItem.type === 'message') {
+          const { id, text } = currentItem;
+
+          if (text) {
+            enqueueSSE(controller, 'response.output_text.done', {
+              type: 'response.output_text.done',
+              text,
+              index: 0,
             });
           }
 
-          hasSentItemAdded = true; // keep from creating duplicate message item
-        }
-
-        if (tc.function?.arguments) {
-          toolCallArgBuffer += tc.function.arguments;
-          enqueueSSE(controller, 'response.function_call_arguments.delta', {
-            type: 'response.function_call_arguments.delta',
-            delta: tc.function.arguments,
-            output_index: 0,
-          });
-        }
-      }
-
-      function processChunk(parsed: any) {
-        // Capture usage
-        if (parsed.usage) {
-          lastUsage = parsed.usage;
-        }
-
-        // Capture finish reason
-        if (parsed.choices?.[0]?.finish_reason) {
-          finishReason = parsed.choices[0].finish_reason;
-        }
-
-        const delta = parsed.choices?.[0]?.delta;
-        if (!delta) return;
-
-        // Tool call delta
-        if (delta.tool_calls?.length > 0) {
-          sendToolCallDelta(delta, parsed);
-          return;
-        }
-
-        // Content text delta
-        if (delta.content) {
-          sendDelta(delta.content);
-          return;
-        }
-
-        // Role-only delta (start of assistant response)
-        if (delta.role === 'assistant' && !delta.content) {
-          ensureCreated();
-          return;
-        }
-      }
-
-      function emitCompletion() {
-        // Close in-progress tool call
-        finishToolCallIfNeeded();
-
-        // Close text block
-        if (hasSentContentPart) {
-          flushTextDoneIfNeeded();
-        }
-
-        // Close message item
-        if (hasSentItemAdded) {
           enqueueSSE(controller, 'response.content_part.done', {
             type: 'response.content_part.done',
             index: 0,
@@ -258,55 +141,115 @@ export function streamChatToResponses(
           enqueueSSE(controller, 'response.output_item.done', {
             type: 'response.output_item.done',
             item: {
-              id: msgId,
+              id,
               type: 'message',
               status: 'completed',
               role: 'assistant',
-              content: textBuffer
-                ? [{ type: 'output_text', text: textBuffer, annotations: [] }]
-                : [],
+              content: text ? [{ type: 'output_text', text, annotations: [] }] : [],
+            },
+          });
+        } else {
+          // tool_call
+          const { id, callId, name, args } = currentItem;
+
+          if (args) {
+            enqueueSSE(controller, 'response.function_call_arguments.done', {
+              type: 'response.function_call_arguments.done',
+              item_id: id,
+              output_index: 0,
+              arguments: args,
+            });
+          }
+
+          enqueueSSE(controller, 'response.output_item.done', {
+            type: 'response.output_item.done',
+            item: {
+              id,
+              type: 'function_call',
+              name,
+              call_id: callId,
+              arguments: args,
+              status: 'completed',
             },
           });
         }
 
-        // Build usage
-        const usage: any = {};
-        if (lastUsage) {
-          if (lastUsage.prompt_tokens !== undefined) usage.input_tokens = lastUsage.prompt_tokens;
-          if (lastUsage.completion_tokens !== undefined) usage.output_tokens = lastUsage.completion_tokens;
-          if (lastUsage.total_tokens !== undefined) usage.total_tokens = lastUsage.total_tokens;
+        currentItem = null;
+      }
+
+      // ── Chat Completions chunk processing ─────────────────────────────
+
+      function processChunk(parsed: any) {
+        // Usage from final chunk
+        if (parsed.usage) lastUsage = parsed.usage;
+        if (parsed.choices?.[0]?.finish_reason) {
+          finishReason = parsed.choices[0].finish_reason;
         }
 
-        let responseStatus = 'completed';
-        if (finishReason === 'length' || finishReason === 'max_tokens') responseStatus = 'incomplete';
+        const delta = parsed.choices?.[0]?.delta;
+        if (!delta) return;
 
-        enqueueSSE(controller, 'response.completed', {
-          type: 'response.completed',
-          response: {
-            id: responseId,
-            object: 'response',
-            created_at,
-            model,
-            status: responseStatus,
-            output: [],
-            usage: Object.keys(usage).length > 0 ? usage : null,
-          },
-        });
+        // ── Role-only (assistant start marker) ──
+        if (delta.role === 'assistant' && !delta.content && !delta.tool_calls) {
+          ensureCreated();
+          return;
+        }
+
+        // ── Tool calls ──
+        if (delta.tool_calls?.length > 0) {
+          const tc = delta.tool_calls[0];
+
+          // First tool call chunk carries {id, type, function: {name}}
+          if (tc.id && tc.function?.name) {
+            startToolCallItem(tc.id, tc.function.name);
+          }
+
+          // Subsequent chunks carry {index, function: {arguments}}
+          if (tc.function?.arguments) {
+            const args = tc.function.arguments;
+            if (currentItem && currentItem.type === 'tool_call') {
+              (currentItem as any).args += args;
+            }
+            enqueueSSE(controller, 'response.function_call_arguments.delta', {
+              type: 'response.function_call_arguments.delta',
+              delta: args,
+              output_index: 0,
+            });
+          }
+          return;
+        }
+
+        // ── Text content ──
+        if (delta.content) {
+          startMessageItem();
+          if (currentItem && currentItem.type === 'message') {
+            (currentItem as any).text += delta.content;
+          }
+          enqueueSSE(controller, 'response.output_text.delta', {
+            type: 'response.output_text.delta',
+            delta: delta.content,
+            index: 0,
+          });
+          return;
+        }
       }
+
+      // ── Stream reading ────────────────────────────────────────────────
+
+      const reader = chatStream.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
 
       try {
         while (true) {
           const { done, value } = await reader.read();
           if (done) {
-            // Flush remaining buffer
+            // Drain remaining buffer
             if (buffer.trim()) {
-              const lines = buffer.split('\n');
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.startsWith('data: ') && trimmed !== 'data: [DONE]') {
-                  try {
-                    processChunk(JSON.parse(trimmed.slice(6)));
-                  } catch { /* skip parse errors */ }
+              for (const line of buffer.split('\n')) {
+                const t = line.trim();
+                if (t.startsWith('data: ') && t !== 'data: [DONE]') {
+                  try { processChunk(JSON.parse(t.slice(6))); } catch { /* skip */ }
                 }
               }
             }
@@ -320,13 +263,10 @@ export function streamChatToResponses(
           buffer = lines.pop() || '';
 
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            if (trimmed === 'data: [DONE]') continue;
-            if (trimmed.startsWith('data: ')) {
-              try {
-                processChunk(JSON.parse(trimmed.slice(6)));
-              } catch { continue; }
+            const t = line.trim();
+            if (!t || t === 'data: [DONE]') continue;
+            if (t.startsWith('data: ')) {
+              try { processChunk(JSON.parse(t.slice(6))); } catch { continue; }
             }
           }
         }
@@ -334,7 +274,33 @@ export function streamChatToResponses(
         reader.releaseLock();
       }
 
-      emitCompletion();
+      // ── Completion ────────────────────────────────────────────────────
+
+      finishCurrentItem();
+
+      const usage: any = {};
+      if (lastUsage) {
+        if (lastUsage.prompt_tokens !== undefined) usage.input_tokens = lastUsage.prompt_tokens;
+        if (lastUsage.completion_tokens !== undefined) usage.output_tokens = lastUsage.completion_tokens;
+        if (lastUsage.total_tokens !== undefined) usage.total_tokens = lastUsage.total_tokens;
+      }
+
+      let responseStatus = 'completed';
+      if (finishReason === 'length' || finishReason === 'max_tokens') responseStatus = 'incomplete';
+
+      enqueueSSE(controller, 'response.completed', {
+        type: 'response.completed',
+        response: {
+          id: responseId,
+          object: 'response',
+          created_at,
+          model,
+          status: responseStatus,
+          output: [],
+          usage: Object.keys(usage).length > 0 ? usage : null,
+        },
+      });
+
       controller.close();
     },
   });
