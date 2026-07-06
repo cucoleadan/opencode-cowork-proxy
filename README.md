@@ -221,7 +221,7 @@ You can also configure Claude with a `claude.json` gateway entry. Replace the pr
 
 ## Deploy
 
-Deploy on any Bun-compatible platform (VPS, Railway, Render, Fly.io, Docker). Bun runs TypeScript natively — no build step needed.
+Deploy on any Bun-compatible platform (VPS, Railway, Render, Docker). Bun runs TypeScript natively — no build step needed.
 
 ### Quick start
 
