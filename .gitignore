@@ -7,3 +7,4 @@ dist/
 .vercel/
 .vercel
 .netlify/
+package-lock.json

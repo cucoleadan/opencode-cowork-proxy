@@ -1,22 +1,24 @@
 # QUALITY_SCORE
 
 > 代码质量评分，记录项目在各个维度上的健康状况。按需更新，评分仅供参考。
-> **最后验证:** 2026-07-03
+> **最后验证:** 2026-07-06
 
-## 当前评分 (2026-07-03)
+## 当前评分 (2026-07-06)
 
 | 维度 | 分数 | 说明 |
 |------|------|------|
 | **类型安全** | 9/10 | strict mode + NodeNext，几乎所有边界都覆盖 |
-| **测试覆盖** | 7/10 | 6 个测试文件覆盖 auth/cache/index/request/response/stream，尚未运行覆盖率报告 |
-| **架构清晰度** | 8/10 | Hono 路由 + 翻译层分离清晰，但 `cache.ts` 职责较杂 |
-| **文档完整性** | 8/10 | CLAUDE.md 完成，ARCHITECTURE.md 完成，MEMORY.md 已修正，新增设计文档/执行计划目录 |
-| **配置一致性** | 8/10 | tsconfig.json/vercel.json/Dockerfile 一致，包管理器已切 Bun |
+| **测试覆盖** | 8/10 | 90.86% 行覆盖率 / 94.94% 函数覆盖率, 94 测试全部通过 |
+| **架构清晰度** | 9/10 | `cache.ts` 已拆分，token 提取归 `utils/tokens.ts` |
+| **文档完整性** | 8/10 | CLAUDE.md 完成，ARCHITECTURE.md 完成，MEMORY.md 已修正 |
+| **配置一致性** | 9/10 | 全 Bun 统一 (bun install / bun test / bun dev), `package-lock.json` 已移除 |
 
 ## 历史记录
 
 | 日期 | 事件 | 分数影响 |
 |------|------|----------|
+| 2026-07-06 | 统一 Bun 生态 — Netlify 改用 `bun install`，删除 `package-lock.json` | 配置一致性 +1 |
+| 2026-07-06 | 运行覆盖率报告 + cache.ts 拆分 + 技术债务清理 | 测试覆盖 +1, 架构清晰度 +1 |
 | 2026-07-03 | Cloudflare Workers → Node.js 迁移 | 配置一致性 +2 |
 | 2026-07-03 | Hono 全面改造 | 架构清晰度 +2 |
 | 2026-07-03 | 仓库地图重构完成 | 文档完整性 +2 |
@@ -24,6 +26,6 @@
 ## 待改善
 
 - [x] 测试覆盖评分 — 已有 6 个测试文件，评分已更新为 7/10
-- [ ] `cache.ts` 职责拆分考虑 (token 数提取和缓存键生成是两件事)
-- [ ] 确认 `bun.lock` 和 `package-lock.json` 清理干净
-- [ ] 运行覆盖率报告以精细化测试分数
+- [x] `cache.ts` 职责拆分考虑 (token 数提取和缓存键生成是两件事)
+- [x] 确认 `bun.lock` 和 `package-lock.json` 清理干净
+- [x] 运行覆盖率报告以精细化测试分数

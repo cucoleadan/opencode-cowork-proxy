@@ -1,5 +1,5 @@
 [build]
-  command = "npm install"
+  command = "bun install"
   functions = "netlify/functions"
 
 # Rewrite all API paths to the Netlify Function

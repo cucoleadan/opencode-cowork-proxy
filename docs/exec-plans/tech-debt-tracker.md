@@ -2,12 +2,12 @@
 
 > 从 `QUALITY_SCORE.md` 的「待改善」清单派生的可追踪技术债务项。每项包含状态、优先级和验收标准。
 
-| 项 | 优先级 | 状态 | 创建日期 | 相关文件 | 备注 |
-|----|--------|------|----------|----------|------|
-| 确认测试文件适配 Bun/Vitest | 高 | 🔵 待处理 | 2026-07-03 | `test/*.test.ts` | 已有 6 个测试文件，需运行 `bun test` 确认全部通过 |
-| `cache.ts` 职责拆分 | 中 | ⚪ 待评估 | 2026-07-03 | `src/cache.ts` | token 数提取和缓存键生成是两件事，考虑拆分到 `src/utils/tokens.ts` 或类似结构 |
-| 清理冗余 lock 文件 | 低 | 🔵 待处理 | 2026-07-03 | `bun.lock` / `package-lock.json` | `bun.lock` 是 Bun 原生 lock，确认 `package-lock.json` 是否可删除 |
-| 运行覆盖率报告 | 中 | ⚪ 待评估 | 2026-07-03 | `test/` | 确认 vitest 或 bun 是否可以生成覆盖率数据并更新 QUALITY_SCORE |
+| 项 | 优先级 | 状态 | 创建日期 | 完成日期 | 相关文件 | 备注 |
+|----|--------|------|----------|----------|----------|------|
+| 确认测试文件适配 Bun/Vitest | 高 | 🟢 已完成 | 2026-07-03 | 2026-07-06 | `test/*.test.ts` | 94 测试全部通过，0 失败，192 expect |
+| `cache.ts` 职责拆分 | 中 | 🟢 已完成 | 2026-07-03 | 2026-07-06 | `src/cache.ts` → `src/utils/tokens.ts` | token 数提取移至 `src/utils/tokens.ts`，新建 `test/tokens.test.ts` |
+| 清理冗余 lock 文件 | 低 | 🟢 已完成 | 2026-07-03 | 2026-07-06 | `bun.lock` / `package-lock.json` | `package-lock.json` 已删除并加入 `.gitignore`，Netlify 改用 `bun install`，仅保留 `bun.lock` |
+| 运行覆盖率报告 | 中 | 🟢 已完成 | 2026-07-03 | 2026-07-06 | `test/` | 90.86% 行覆盖率 / 94.94% 函数覆盖率，已更新 QUALITY_SCORE |
 
 ---
 

@@ -1,4 +1,4 @@
-import { extractCachedTokens, extractOutputTokens, extractUncachedInputTokens } from '../../cache.js';
+import { extractCachedTokens, extractOutputTokens, extractUncachedInputTokens } from '../../utils/tokens.js';
 
 export function streamOpenAIToAnthropic(openaiStream: ReadableStream, model: string): ReadableStream {
   const messageId = "msg_" + Date.now();
