@@ -1,15 +1,16 @@
 # QUALITY_SCORE
 
 > 代码质量评分，记录项目在各个维度上的健康状况。按需更新，评分仅供参考。
+> **最后验证:** 2026-07-03
 
 ## 当前评分 (2026-07-03)
 
 | 维度 | 分数 | 说明 |
 |------|------|------|
 | **类型安全** | 9/10 | strict mode + NodeNext，几乎所有边界都覆盖 |
-| **测试覆盖** | ?/10 | 迁移后测试文件待确认 |
+| **测试覆盖** | 7/10 | 6 个测试文件覆盖 auth/cache/index/request/response/stream，尚未运行覆盖率报告 |
 | **架构清晰度** | 8/10 | Hono 路由 + 翻译层分离清晰，但 `cache.ts` 职责较杂 |
-| **文档完整性** | 7/10 | CLAUDE.md 完成，ARCHITECTURE.md 完成，MEMORY.md 已修正 |
+| **文档完整性** | 8/10 | CLAUDE.md 完成，ARCHITECTURE.md 完成，MEMORY.md 已修正，新增设计文档/执行计划目录 |
 | **配置一致性** | 8/10 | tsconfig.json/vercel.json/Dockerfile 一致，包管理器已切 Bun |
 
 ## 历史记录
@@ -22,6 +23,7 @@
 
 ## 待改善
 
-- [ ] 测试覆盖评分 — 确认测试文件是否适配 Bun/Vitest
+- [x] 测试覆盖评分 — 已有 6 个测试文件，评分已更新为 7/10
 - [ ] `cache.ts` 职责拆分考虑 (token 数提取和缓存键生成是两件事)
 - [ ] 确认 `bun.lock` 和 `package-lock.json` 清理干净
+- [ ] 运行覆盖率报告以精细化测试分数

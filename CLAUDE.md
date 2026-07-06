@@ -22,7 +22,7 @@
 ```
 .
 ├── src/
-│   ├── index.ts                          # 主入口: Hono app + 路由分发 + Bun.serve 自启动
+│   ├── index.ts                          # 主入口: Hono 路由 + Bun.serve
 │   ├── auth.ts                           # API key 提取与验证 (纯函数)
 │   ├── cache.ts                          # 缓存键生成 + token 数提取工具
 │   └── translate/
@@ -82,13 +82,10 @@
 | `bun start` | 生产模式运行 |
 | `bun run build` | TypeScript 类型检查 (tsc) |
 | `bun test` | 运行测试 (Bun 原生测试运行器) |
-
 ## 部署
 
 - **Docker:** `docker build -t opencode-proxy . && docker run -p 3000:3000 opencode-proxy`
-- **Railway:** 连接仓库，自动检测 Bun
-- **Vercel:** 推送仓库 → 零配置自动部署 (Hono 自动检测)
-
+- **Vercel:** 推送仓库 → 零配置自动部署
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |

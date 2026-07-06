@@ -1,5 +1,7 @@
 # 架构文档
 
+> **最后验证:** 2026-07-03
+
 ## 概述
 
 opencode-vercel-proxy 是一个**双向 AI API 协议翻译网关**。它位于客户端与 AI 提供商上游之间，负责在 Anthropic Messages API 和 OpenAI Chat Completions API 两种协议格式之间进行实时互转。
