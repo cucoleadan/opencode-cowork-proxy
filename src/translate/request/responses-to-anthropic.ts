@@ -36,6 +36,18 @@ function mapInputItem(item: any): { role: string; content: any } | null {
     };
   }
 
+  // function_call_output → tool_result block in user message
+  if (item.type === 'function_call_output') {
+    return {
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: item.call_id || '',
+        content: item.output !== undefined ? String(item.output) : '',
+      }],
+    };
+  }
+
   return null;
 }
 
@@ -90,6 +102,34 @@ function formatToolsForAnthropic(tools: any[] | undefined): any[] | undefined {
   return anthTools.length > 0 ? anthTools : undefined;
 }
 
+/**
+ * Collapse consecutive messages with the same role into one by merging content.
+ * Anthropic does not allow consecutive same-role messages.
+ */
+function collapseSameRole(messages: any[]): void {
+  if (messages.length <= 1) return;
+
+  let i = 1;
+  while (i < messages.length) {
+    const prev = messages[i - 1];
+    const curr = messages[i];
+
+    if (prev.role === curr.role) {
+      // Merge content — handle both string and array forms
+      if (typeof prev.content === 'string' && typeof curr.content === 'string') {
+        prev.content = prev.content + '\n' + curr.content;
+      } else {
+        const prevArr = Array.isArray(prev.content) ? prev.content : [{ type: 'text', text: String(prev.content || '') }];
+        const currArr = Array.isArray(curr.content) ? curr.content : [{ type: 'text', text: String(curr.content || '') }];
+        prev.content = [...prevArr, ...currArr];
+      }
+      messages.splice(i, 1);
+    } else {
+      i++;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -135,12 +175,8 @@ export function formatResponsesToAnthropic(body: any): any {
       if (msg) messages.push(msg);
     }
 
-    // Collapse consecutive same-role (required by Anthropic)
-    messages.sort((a, b) => {
-      // Ensure user messages come before assistant; preserve original order within same role
-      const roleOrder: Record<string, number> = { user: 0, assistant: 1, tool: 2 };
-      return (roleOrder[a.role] ?? 0) - (roleOrder[b.role] ?? 0);
-    });
+    // Collapse consecutive same-role entries (required by Anthropic)
+    collapseSameRole(messages);
   }
 
   if (messages.length === 0) {

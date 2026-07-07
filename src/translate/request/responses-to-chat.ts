@@ -9,7 +9,7 @@
 // Helpers
 // ---------------------------------------------------------------------------
 
-function inputItemToMessage(item: any): { role: string; content: any } | null {
+function inputItemToMessage(item: any): { role: string; content: any; tool_call_id?: string } | null {
   if (!item || typeof item !== 'object') return null;
 
   // Message-type item (e.g. { role: "user", content: "...", type: "message" })
@@ -45,6 +45,15 @@ function inputItemToMessage(item: any): { role: string; content: any } | null {
     return {
       role: 'user',
       content: [{ type: 'image_url', image_url: { url: item.image_url, detail: item.detail || 'auto' } }],
+    };
+  }
+
+  // function_call_output → tool result
+  if (item.type === 'function_call_output') {
+    return {
+      role: 'tool',
+      tool_call_id: item.call_id || '',
+      content: item.output !== undefined ? String(item.output) : '',
     };
   }
 
@@ -96,6 +105,15 @@ function formatToolsForChat(tools: any[] | undefined): any[] | undefined {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+
+/**
+ * Module-level cache of tool calls (call_id → {name, arguments}) from previous
+ * response tiers. Used to reconstruct assistant tool_call messages when
+ * processing function_call_output items in multi-turn conversations.
+ */
+const toolCallCache = new Map<string, { name: string; arguments: string }>();
+
+export { toolCallCache };
 
 export function formatResponsesToChat(body: any): any {
   const {
@@ -158,6 +176,13 @@ export function formatResponsesToChat(body: any): any {
     messages = [{ role: 'user', content: '' }];
   }
 
+  // -- Reconstruct assistant tool_call messages for tool results ----------
+  // Chat Completions requires tool messages to be preceded by an assistant
+  // message with matching tool_calls. Since the Responses API uses
+  // previous_response_id for continuation, those assistant messages are
+  // missing in our stateless translation. We reconstruct them from the cache.
+  messages = injectToolCallMessages(messages);
+
   // -- Prepend `instructions` as system message if present ----------------
   if (instructions && typeof instructions === 'string') {
     messages = [{ role: 'system', content: instructions }, ...messages];
@@ -195,6 +220,44 @@ export function formatResponsesToChat(body: any): any {
 // ---------------------------------------------------------------------------
 // Internal
 // ---------------------------------------------------------------------------
+
+/**
+ * Ensure each tool message is preceded by an assistant message with a matching
+ * tool_call. Uses the cached tool calls from previous response tiers.
+ * Without this, multi-turn tool conversations fail because Chat Completions
+ * requires assistant tool_call messages before tool result messages.
+ */
+function injectToolCallMessages(messages: any[]): any[] {
+  const result: any[] = [];
+  for (const msg of messages) {
+    if (msg.role === 'tool' && msg.tool_call_id) {
+      // Check if the last message has a matching tool_call
+      const prev = result.length > 0 ? result[result.length - 1] : null;
+      const hasMatchingCall = prev?.role === 'assistant'
+        && Array.isArray(prev?.tool_calls)
+        && prev.tool_calls.some((tc: any) => tc.id === msg.tool_call_id);
+
+      if (!hasMatchingCall) {
+        // Insert synthetic assistant message with the tool call from cache
+        const stored = toolCallCache.get(msg.tool_call_id);
+        result.push({
+          role: 'assistant',
+          content: null,
+          tool_calls: [{
+            id: msg.tool_call_id,
+            type: 'function',
+            function: {
+              name: stored?.name || 'unknown',
+              arguments: stored?.arguments || '{}',
+            },
+          }],
+        });
+      }
+    }
+    result.push(msg);
+  }
+  return result;
+}
 
 /**
  * Collapse consecutive messages with the same role into a single message.

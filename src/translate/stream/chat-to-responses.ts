@@ -28,6 +28,7 @@ function uid(prefix: string): string {
 export function streamChatToResponses(
   chatStream: ReadableStream,
   model: string,
+  onToolCall?: (callId: string, name: string, args: string) => void,
 ): ReadableStream {
   const responseId = uid('resp');
   const created_at = Math.floor(Date.now() / 1000);
@@ -53,6 +54,30 @@ export function streamChatToResponses(
       let finishReason: string | null = null;
       let lastUsage: any = null;
 
+      /**
+       * Text delta buffer — accumulates tiny token-level chunks and emits
+       * them as larger `output_text.delta` events. This prevents codex
+       * from rendering each token as a separate bullet point.
+       */
+      let textDeltaBuffer = '';
+      const MIN_FLUSH_SIZE = 40; // characters — emit when buffer >= this
+      const BOUNDARY_RE = /[.!?\n]| {2,}/; // flush at sentence/punctuation boundaries
+
+      /** Flush accumulated text deltas into an SSE event and the item text. */
+      function flushTextDelta() {
+        if (!textDeltaBuffer) return;
+        if (currentItem && currentItem.type === 'message') {
+          currentItem.text += textDeltaBuffer;
+        }
+        console.log(`[buffer] flush ${textDeltaBuffer.length} chars: "${textDeltaBuffer.slice(0, 40)}"`);
+        enqueueSSE(controller, 'response.output_text.delta', {
+          type: 'response.output_text.delta',
+          delta: textDeltaBuffer,
+          index: 0,
+        });
+        textDeltaBuffer = '';
+      }
+
       // ── SSE helpers ────────────────────────────────────────────────────
 
       function ensureCreated() {
@@ -74,10 +99,13 @@ export function streamChatToResponses(
         }
       }
 
-      /** Start (or switch to) a message item. Finishes any prior item first. */
+      /** Start (or switch to) a message item. Only finishes prior item if switching type. */
       function startMessageItem() {
         ensureCreated();
-        finishCurrentItem();
+        // Only finish the current item if it's NOT a message (e.g. switching from tool_call)
+        if (currentItem && currentItem.type !== 'message') {
+          finishCurrentItem();
+        }
 
         if (currentItem?.type !== 'message') {
           const id = uid('msg');
@@ -99,6 +127,7 @@ export function streamChatToResponses(
       /** Start (or switch to) a function_call item. Finishes any prior item first. */
       function startToolCallItem(callId: string, name: string) {
         ensureCreated();
+        flushTextDelta(); // flush any buffered text before switching to tool
         finishCurrentItem();
 
         if (currentItem?.type !== 'tool_call' || (currentItem as any).callId !== callId) {
@@ -120,6 +149,7 @@ export function streamChatToResponses(
 
       /** Gracefully finish whatever item is in progress. */
       function finishCurrentItem() {
+        flushTextDelta(); // flush any remaining buffered text
         if (!currentItem) return;
 
         if (currentItem.type === 'message') {
@@ -172,6 +202,11 @@ export function streamChatToResponses(
               status: 'completed',
             },
           });
+
+          // Notify caller about completed tool call for caching
+          if (onToolCall) {
+            onToolCall(callId, name, args);
+          }
         }
 
         currentItem = null;
@@ -219,17 +254,15 @@ export function streamChatToResponses(
           return;
         }
 
-        // ── Text content ──
+        // ── Text content (buffered — accumulate tiny chunks into sensible events) ──
         if (delta.content) {
           startMessageItem();
-          if (currentItem && currentItem.type === 'message') {
-            (currentItem as any).text += delta.content;
+          textDeltaBuffer += delta.content;
+
+          // Flush when buffer is large enough or hits a boundary
+          if (textDeltaBuffer.length >= MIN_FLUSH_SIZE || BOUNDARY_RE.test(textDeltaBuffer.slice(-8))) {
+            flushTextDelta();
           }
-          enqueueSSE(controller, 'response.output_text.delta', {
-            type: 'response.output_text.delta',
-            delta: delta.content,
-            index: 0,
-          });
           return;
         }
       }

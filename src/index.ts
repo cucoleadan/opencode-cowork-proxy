@@ -6,7 +6,7 @@ import { formatOpenAIToAnthropic as toAnthropicResponse } from './translate/resp
 import { formatAnthropicToOpenAI as toOpenAIResponse } from './translate/response/anthropic-to-openai.js';
 import { streamOpenAIToAnthropic } from './translate/stream/openai-to-anthropic.js';
 import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai.js';
-import { formatResponsesToChat } from './translate/request/responses-to-chat.js';
+import { formatResponsesToChat, toolCallCache } from './translate/request/responses-to-chat.js';
 import { formatResponsesToAnthropic } from './translate/request/responses-to-anthropic.js';
 import { formatChatToResponses } from './translate/response/chat-to-responses.js';
 import { formatAnthropicToResponses } from './translate/response/anthropic-to-responses.js';
@@ -363,7 +363,12 @@ app.all('*', authMiddleware, async (c) => {
     // fmt === 'openai' — try pass-through first, fallback to Chat Completions
     const supportsResponses = await checkResponsesApiSupport(upstream, c.var.apiKey);
 
+    console.log(`[responses] fmt=openai, supportsResponses=${supportsResponses}, route=${JSON.stringify(route)}`);
+    console.log(`[responses] body keys=${Object.keys(body)}, model=${body.model}, input_type=${typeof body.input}, stream=${body.stream}`);
+    console.log(`[responses] body.tools=${body.tools?.length}, body.tool_choice=${JSON.stringify(body.tool_choice)}`);
+
     if (supportsResponses) {
+      console.log(`[responses] pass-through to ${upstream}/responses`);
       // Direct pass-through to upstream /v1/responses
       const res = await fetch(`${upstream}/responses`, {
         method: 'POST',
@@ -381,6 +386,10 @@ app.all('*', authMiddleware, async (c) => {
     if (route.modelOverride) body.model = route.modelOverride;
 
     const chatBody = formatResponsesToChat(body);
+    chatBody.stream = true;  // ensure streaming
+    console.log(`[responses] fallback to Chat, chatBody model=${chatBody.model}, messages=${chatBody.messages?.length}, tools=${chatBody.tools?.length}, tool_choice=${JSON.stringify(chatBody.tool_choice)}`);
+    console.log(`[responses] chatBody messages roles: ${chatBody.messages?.map((m: any) => `${m.role}${m.tool_call_id ? `(${m.tool_call_id.slice(0,10)})` : ''}`).join(', ')}`);
+
     const res = await fetch(`${upstream}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -391,28 +400,29 @@ app.all('*', authMiddleware, async (c) => {
     });
 
     if (!res.ok) {
+      console.log(`[responses] upstream error: ${res.status}`);
       return new Response(await res.text(), {
         status: res.status,
         headers: forwardUpstreamHeaders(res),
       });
     }
 
-    if (chatBody.stream) {
-      const stream = streamChatToResponses(
-        res.body as ReadableStream,
-        originalModel,
-      );
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive',
-        },
-      });
-    }
-
-    const data: any = await res.json();
-    return c.json(formatChatToResponses(data, originalModel));
+    console.log(`[responses] streaming response`);
+    const stream = streamChatToResponses(
+      res.body as ReadableStream,
+      originalModel,
+      (callId, name, args) => {
+        toolCallCache.set(callId, { name, arguments: args });
+        console.log(`[responses] cached tool call: ${callId.slice(0, 12)}... = ${name}`);
+      },
+    );
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      },
+    });
   }
 
   // ── GET /v1/models (model discovery) ─────────────────────────────────
