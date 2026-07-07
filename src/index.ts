@@ -417,6 +417,8 @@ app.all('*', authMiddleware, async (c) => {
       if (!body.model) chatBody.model = storedConv.model;
       console.log(`[responses] restored conversation from ${prevResponseId.slice(0, 16)}..., total messages: ${chatBody.messages.length}`);
     }
+    console.log(`[responses] body has previous_response_id=${!!body.previous_response_id}, conversation=${!!body.conversation}`);
+    console.log(`[responses] input items: ${Array.isArray(body.input) ? body.input.map((i: any) => `${i.type||'unknown'}`).join(', ') : typeof body.input}`);
     console.log(`[responses] fallback to Chat, chatBody model=${chatBody.model}, messages=${chatBody.messages?.length}, tools=${chatBody.tools?.length}, tool_choice=${JSON.stringify(chatBody.tool_choice)}`);
     console.log(`[responses] chatBody messages roles: ${chatBody.messages?.map((m: any) => `${m.role}${m.tool_call_id ? `(${m.tool_call_id.slice(0,10)})` : ''}`).join(', ')}`);
 

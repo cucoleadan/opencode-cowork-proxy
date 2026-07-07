@@ -9,7 +9,7 @@
 // Helpers
 // ---------------------------------------------------------------------------
 
-function inputItemToMessage(item: any): { role: string; content: any; tool_call_id?: string } | null {
+function inputItemToMessage(item: any): { role: string; content: any; tool_call_id?: string; tool_calls?: any[] } | null {
   if (!item || typeof item !== 'object') return null;
 
   // Message-type item (e.g. { role: "user", content: "...", type: "message" })
@@ -30,9 +30,14 @@ function inputItemToMessage(item: any): { role: string; content: any; tool_call_
         }
         return null;
       }).filter(Boolean);
-      return parts.length > 0 ? { role, content: parts } : null;
+      if (parts.length > 0) return { role, content: parts };
+      // Empty content array — pass empty string for turn ordering
+      if (role === 'user') return null;
+      return { role, content: '' };
     }
-    return null;
+    // Null/undefined content — keep assistant messages for turn ordering
+    if (role === 'user') return null;
+    return { role, content: '' };
   }
 
   // input_text item
@@ -45,6 +50,22 @@ function inputItemToMessage(item: any): { role: string; content: any; tool_call_
     return {
       role: 'user',
       content: [{ type: 'image_url', image_url: { url: item.image_url, detail: item.detail || 'auto' } }],
+    };
+  }
+
+  // function_call → assistant tool_call message
+  if (item.type === 'function_call') {
+    return {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{
+        id: item.call_id || item.id || '',
+        type: 'function',
+        function: {
+          name: item.name || '',
+          arguments: item.arguments || '{}',
+        },
+      }],
     };
   }
 
@@ -274,7 +295,16 @@ function collapseSameRole(messages: any[]): any[] {
     const curr = messages[i];
 
     if (prev.role === curr.role) {
-      // Merge content
+      // For assistant messages, merge tool_calls separately from content
+      if (prev.role === 'assistant' && curr.tool_calls) {
+        prev.tool_calls = [...(prev.tool_calls || []), ...curr.tool_calls];
+        // Keep first message's content if it has text, otherwise take from mergee
+        if (!prev.content && curr.content) {
+          prev.content = curr.content;
+        }
+        continue;
+      }
+      // Regular content merge for other roles
       const prevContent = typeof prev.content === 'string' ? prev.content : JSON.stringify(prev.content);
       const currContent = typeof curr.content === 'string' ? curr.content : JSON.stringify(curr.content);
       prev.content = prevContent + '\n' + currContent;
