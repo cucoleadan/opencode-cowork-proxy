@@ -252,14 +252,19 @@ export function formatResponsesToChat(body: any): any {
  */
 function injectToolCallMessages(messages: any[]): any[] {
   const result: any[] = [];
+  // Track the last assistant message index (skip past tool messages)
+  let lastAssistantIdx = -1;
   for (const msg of messages) {
     if (msg.role === 'tool' && msg.tool_call_id) {
-      // Check if the last message has a matching tool_call
-      const prev = result.length > 0 ? result[result.length - 1] : null;
-      const hasMatchingCall = prev?.role === 'assistant'
-        && Array.isArray(prev?.tool_calls)
-        && prev.tool_calls.some((tc: any) => tc.id === msg.tool_call_id);
-
+      // Look back to find the last assistant message (skip tool messages)
+      let hasMatchingCall = false;
+      for (let i = result.length - 1; i >= 0; i--) {
+        if (result[i].role === 'assistant') {
+          hasMatchingCall = Array.isArray(result[i].tool_calls)
+            && result[i].tool_calls.some((tc: any) => tc.id === msg.tool_call_id);
+          break;
+        }
+      }
       if (!hasMatchingCall) {
         // Insert synthetic assistant message with the tool call from cache
         const stored = toolCallCache.get(msg.tool_call_id);
