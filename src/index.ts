@@ -20,6 +20,24 @@ const VISION_MODEL = "qwen3.6-plus";
 const API_START_PATHS = new Set(['v1', 'v2']);
 
 // ---------------------------------------------------------------------------
+// Conversation state (for Responses API previous_response_id)
+// ---------------------------------------------------------------------------
+
+/**
+ * Stores the full Chat Completions messages array by response_id for
+ * multi-turn conversation continuity via `previous_response_id`.
+ */
+const conversationStore = new Map<string, {
+  model: string;
+  messages: any[];
+}>();
+
+let _uidCounter = 0;
+function uid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}${String(++_uidCounter).padStart(3, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
@@ -387,6 +405,18 @@ app.all('*', authMiddleware, async (c) => {
 
     const chatBody = formatResponsesToChat(body);
     chatBody.stream = true;  // ensure streaming
+
+    // ── Conversation continuity via previous_response_id ────────────────
+    const prevResponseId = body.previous_response_id;
+    const storedConv = prevResponseId ? conversationStore.get(prevResponseId) : undefined;
+    if (storedConv) {
+      // Prepend stored messages (skipping the ones already in chatBody that are from function_call_output)
+      // We prepend the entire previous conversation so the model has full context
+      chatBody.messages = [...storedConv.messages, ...chatBody.messages];
+      // Update model if original wasn't specified
+      if (!body.model) chatBody.model = storedConv.model;
+      console.log(`[responses] restored conversation from ${prevResponseId.slice(0, 16)}..., total messages: ${chatBody.messages.length}`);
+    }
     console.log(`[responses] fallback to Chat, chatBody model=${chatBody.model}, messages=${chatBody.messages?.length}, tools=${chatBody.tools?.length}, tool_choice=${JSON.stringify(chatBody.tool_choice)}`);
     console.log(`[responses] chatBody messages roles: ${chatBody.messages?.map((m: any) => `${m.role}${m.tool_call_id ? `(${m.tool_call_id.slice(0,10)})` : ''}`).join(', ')}`);
 
@@ -408,12 +438,22 @@ app.all('*', authMiddleware, async (c) => {
     }
 
     console.log(`[responses] streaming response`);
+    const respId = uid('resp');
+    // Store the current conversation state for future previous_response_id lookups
+    conversationStore.set(respId, {
+      model: originalModel || chatBody.model,
+      messages: chatBody.messages,
+    });
+    console.log(`[responses] stored conversation ${respId.slice(0, 16)}... with ${chatBody.messages.length} messages`);
     const stream = streamChatToResponses(
       res.body as ReadableStream,
       originalModel,
-      (callId, name, args) => {
-        toolCallCache.set(callId, { name, arguments: args });
-        console.log(`[responses] cached tool call: ${callId.slice(0, 12)}... = ${name}`);
+      {
+        responseId: respId,
+        onToolCall: (callId, name, args) => {
+          toolCallCache.set(callId, { name, arguments: args });
+          console.log(`[responses] cached tool call: ${callId.slice(0, 12)}... = ${name}`);
+        },
       },
     );
     return new Response(stream, {

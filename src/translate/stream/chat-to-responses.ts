@@ -6,8 +6,9 @@
  *   data: {"choices":[{"delta":{"tool_calls":[...]}}]}
  *   data: [DONE]
  *
- * Responses API SSE:
+ * Responses API SSE (spec from openai-openapi):
  *   event: response.created
+ *   event: response.in_progress
  *   event: response.output_item.added       (message or function_call)
  *   event: response.content_part.added       (for message items)
  *   event: response.output_text.delta       (text tokens)
@@ -25,13 +26,26 @@ function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${String(++_counter).padStart(3, '0')}`;
 }
 
+export interface StoredToolCall {
+  name: string;
+  arguments: string;
+  itemId: string;
+}
+
 export function streamChatToResponses(
   chatStream: ReadableStream,
   model: string,
-  onToolCall?: (callId: string, name: string, args: string) => void,
+  options?: {
+    responseId?: string;
+    onToolCall?: (callId: string, name: string, args: string, itemId: string) => void;
+  },
 ): ReadableStream {
-  const responseId = uid('resp');
+  const responseId = options?.responseId || uid('resp');
   const created_at = Math.floor(Date.now() / 1000);
+  let seq = 0;
+  function nextSeq(): number {
+    return ++seq;
+  }
 
   const enqueueSSE = (
     controller: ReadableStreamDefaultController,
@@ -46,176 +60,279 @@ export function streamChatToResponses(
     async start(controller) {
       // ── State ──────────────────────────────────────────────────────────
       let sentCreated = false;
-      /** Which item type is currently in progress: 'message' | 'tool_call' | null */
-      let currentItem: { type: 'message'; id: string; text: string }
-                      | { type: 'tool_call'; id: string; callId: string; name: string; args: string }
-                      | null = null;
+      let sentInProgress = false;
+      let currentItem: {
+        type: 'message';
+        id: string;
+        text: string;
+        role: string;
+        outputIndex: number;
+      } | {
+        type: 'tool_call';
+        id: string;
+        callId: string;
+        name: string;
+        args: string;
+        outputIndex: number;
+      } | null = null;
 
+      let nextOutputIndex = 0;
       let finishReason: string | null = null;
       let lastUsage: any = null;
 
-      /**
-       * Text delta buffer — accumulates tiny token-level chunks and emits
-       * them as larger `output_text.delta` events. This prevents codex
-       * from rendering each token as a separate bullet point.
-       */
+      // Text delta buffer to avoid token-level SSE events
       let textDeltaBuffer = '';
-      const MIN_FLUSH_SIZE = 40; // characters — emit when buffer >= this
-      const BOUNDARY_RE = /[.!?\n]| {2,}/; // flush at sentence/punctuation boundaries
+      const MIN_FLUSH_SIZE = 20;
+      const BOUNDARY_RE = /[.!?\n]| {2,}/;
 
-      /** Flush accumulated text deltas into an SSE event and the item text. */
       function flushTextDelta() {
         if (!textDeltaBuffer) return;
         if (currentItem && currentItem.type === 'message') {
           currentItem.text += textDeltaBuffer;
+          enqueueSSE(controller, 'response.output_text.delta', {
+            type: 'response.output_text.delta',
+            item_id: currentItem.id,
+            output_index: currentItem.outputIndex,
+            content_index: 0,
+            delta: textDeltaBuffer,
+            sequence_number: nextSeq(),
+            logprobs: null,
+          });
         }
-        console.log(`[buffer] flush ${textDeltaBuffer.length} chars: "${textDeltaBuffer.slice(0, 40)}"`);
-        enqueueSSE(controller, 'response.output_text.delta', {
-          type: 'response.output_text.delta',
-          delta: textDeltaBuffer,
-          index: 0,
-        });
         textDeltaBuffer = '';
       }
 
       // ── SSE helpers ────────────────────────────────────────────────────
 
-      function ensureCreated() {
+      function emitCreated() {
         if (!sentCreated) {
           sentCreated = true;
           enqueueSSE(controller, 'response.created', {
             type: 'response.created',
-            response_id: responseId,
             response: {
               id: responseId,
               object: 'response',
               created_at,
-              model,
               status: 'in_progress',
+              completed_at: null,
+              error: null,
+              incomplete_details: null,
+              instructions: null,
+              max_output_tokens: null,
+              model,
               output: [],
+              parallel_tool_calls: true,
+              previous_response_id: null,
+              reasoning: { effort: null, summary: null },
+              store: true,
+              temperature: 1,
+              text: { format: { type: 'text' } },
+              tool_choice: 'auto',
+              tools: [],
+              top_p: 1,
+              truncation: 'disabled',
               usage: null,
+              user: null,
+              metadata: {},
             },
+            sequence_number: nextSeq(),
           });
         }
       }
 
-      /** Start (or switch to) a message item. Only finishes prior item if switching type. */
+      function emitInProgress() {
+        if (!sentInProgress) {
+          sentInProgress = true;
+          enqueueSSE(controller, 'response.in_progress', {
+            type: 'response.in_progress',
+            response: {
+              id: responseId,
+              object: 'response',
+              created_at,
+              status: 'in_progress',
+              error: null,
+              incomplete_details: null,
+              instructions: null,
+              model,
+              output: [],
+              parallel_tool_calls: true,
+              previous_response_id: null,
+              store: true,
+              temperature: 1,
+              tool_choice: 'auto',
+              tools: [],
+              top_p: 1,
+              truncation: 'disabled',
+              usage: null,
+              metadata: {},
+            },
+            sequence_number: nextSeq(),
+          });
+        }
+      }
+
       function startMessageItem() {
-        ensureCreated();
-        // Only finish the current item if it's NOT a message (e.g. switching from tool_call)
+        emitCreated();
+        emitInProgress();
+        // Only finish if switching from a different item type (e.g. tool_call)
         if (currentItem && currentItem.type !== 'message') {
           finishCurrentItem();
         }
 
         if (currentItem?.type !== 'message') {
           const id = uid('msg');
-          currentItem = { type: 'message', id, text: '' };
+          const idx = nextOutputIndex++;
+          currentItem = { type: 'message', id, text: '', role: 'assistant', outputIndex: idx };
 
           enqueueSSE(controller, 'response.output_item.added', {
             type: 'response.output_item.added',
-            item: { id, type: 'message', status: 'in_progress', role: 'assistant', content: [] },
+            output_index: idx,
+            item: {
+              id,
+              type: 'message',
+              status: 'in_progress',
+              role: 'assistant',
+              content: [],
+            },
+            sequence_number: nextSeq(),
           });
 
           enqueueSSE(controller, 'response.content_part.added', {
             type: 'response.content_part.added',
+            item_id: id,
+            output_index: idx,
+            content_index: 0,
             part: { type: 'output_text', text: '', annotations: [] },
-            index: 0,
+            sequence_number: nextSeq(),
           });
         }
       }
 
-      /** Start (or switch to) a function_call item. Finishes any prior item first. */
       function startToolCallItem(callId: string, name: string) {
-        ensureCreated();
-        flushTextDelta(); // flush any buffered text before switching to tool
+        flushTextDelta();
+        emitCreated();
+        emitInProgress();
         finishCurrentItem();
 
-        if (currentItem?.type !== 'tool_call' || (currentItem as any).callId !== callId) {
-          currentItem = { type: 'tool_call', id: callId || uid('fc'), callId, name, args: '' };
+        if (currentItem?.type !== 'tool_call' || currentItem.callId !== callId) {
+          const id = callId || uid('fc');
+          const idx = nextOutputIndex++;
+          currentItem = { type: 'tool_call', id, callId, name, args: '', outputIndex: idx };
 
           enqueueSSE(controller, 'response.output_item.added', {
             type: 'response.output_item.added',
+            output_index: idx,
             item: {
-              id: currentItem.id,
+              id,
               type: 'function_call',
-              name,
-              call_id: callId,
-              arguments: '',
               status: 'in_progress',
+              call_id: callId,
+              name,
+              arguments: '',
             },
+            sequence_number: nextSeq(),
           });
         }
       }
 
-      /** Gracefully finish whatever item is in progress. */
-      function finishCurrentItem() {
-        flushTextDelta(); // flush any remaining buffered text
-        if (!currentItem) return;
+      /** Finishes current item. Returns the finalized item object for inclusion in completed event. */
+      function finishCurrentItem(): any | null {
+        flushTextDelta();
+        if (!currentItem) return null;
+
+        let finalizedItem: any = null;
 
         if (currentItem.type === 'message') {
-          const { id, text } = currentItem;
+          const { id, text, role, outputIndex } = currentItem;
+          const content = text
+            ? [{ type: 'output_text' as const, text, annotations: [] as string[] }]
+            : [];
 
           if (text) {
             enqueueSSE(controller, 'response.output_text.done', {
               type: 'response.output_text.done',
+              item_id: id,
+              output_index: outputIndex,
+              content_index: 0,
               text,
-              index: 0,
+              sequence_number: nextSeq(),
+              logprobs: null,
             });
           }
 
           enqueueSSE(controller, 'response.content_part.done', {
             type: 'response.content_part.done',
-            index: 0,
+            item_id: id,
+            output_index: outputIndex,
+            content_index: 0,
+            part: {
+              type: 'output_text',
+              text,
+              annotations: [],
+            },
+            sequence_number: nextSeq(),
           });
+
+          finalizedItem = {
+            id,
+            type: 'message',
+            status: 'completed',
+            role,
+            content,
+          };
 
           enqueueSSE(controller, 'response.output_item.done', {
             type: 'response.output_item.done',
-            item: {
-              id,
-              type: 'message',
-              status: 'completed',
-              role: 'assistant',
-              content: text ? [{ type: 'output_text', text, annotations: [] }] : [],
-            },
+            output_index: outputIndex,
+            item: finalizedItem,
+            sequence_number: nextSeq(),
           });
         } else {
           // tool_call
-          const { id, callId, name, args } = currentItem;
+          const { id, callId, name, args, outputIndex } = currentItem;
 
           if (args) {
             enqueueSSE(controller, 'response.function_call_arguments.done', {
               type: 'response.function_call_arguments.done',
               item_id: id,
-              output_index: 0,
+              name,
+              output_index: outputIndex,
               arguments: args,
+              sequence_number: nextSeq(),
             });
           }
 
+          finalizedItem = {
+            id,
+            type: 'function_call',
+            status: 'completed',
+            call_id: callId,
+            name,
+            arguments: args,
+          };
+
           enqueueSSE(controller, 'response.output_item.done', {
             type: 'response.output_item.done',
-            item: {
-              id,
-              type: 'function_call',
-              name,
-              call_id: callId,
-              arguments: args,
-              status: 'completed',
-            },
+            output_index: outputIndex,
+            item: finalizedItem,
+            sequence_number: nextSeq(),
           });
 
           // Notify caller about completed tool call for caching
-          if (onToolCall) {
-            onToolCall(callId, name, args);
+          if (options?.onToolCall) {
+            options.onToolCall(callId, name, args, id);
           }
         }
 
         currentItem = null;
+        return finalizedItem;
       }
 
       // ── Chat Completions chunk processing ─────────────────────────────
 
+      const outputItems: any[] = [];
+
       function processChunk(parsed: any) {
-        // Usage from final chunk
         if (parsed.usage) lastUsage = parsed.usage;
         if (parsed.choices?.[0]?.finish_reason) {
           finishReason = parsed.choices[0].finish_reason;
@@ -224,17 +341,18 @@ export function streamChatToResponses(
         const delta = parsed.choices?.[0]?.delta;
         if (!delta) return;
 
-        // ── Role-only (assistant start marker) ──
+        // Role-only (assistant start marker)
         if (delta.role === 'assistant' && !delta.content && !delta.tool_calls) {
-          ensureCreated();
+          emitCreated();
+          emitInProgress();
           return;
         }
 
-        // ── Tool calls ──
+        // Tool calls
         if (delta.tool_calls?.length > 0) {
           const tc = delta.tool_calls[0];
 
-          // First tool call chunk carries {id, type, function: {name}}
+          // First chunk carries {id, type, function: {name}}
           if (tc.id && tc.function?.name) {
             startToolCallItem(tc.id, tc.function.name);
           }
@@ -243,23 +361,24 @@ export function streamChatToResponses(
           if (tc.function?.arguments) {
             const args = tc.function.arguments;
             if (currentItem && currentItem.type === 'tool_call') {
-              (currentItem as any).args += args;
+              currentItem.args += args;
             }
             enqueueSSE(controller, 'response.function_call_arguments.delta', {
               type: 'response.function_call_arguments.delta',
+              item_id: currentItem?.id || '',
+              output_index: currentItem?.type === 'tool_call' ? currentItem.outputIndex : 0,
               delta: args,
-              output_index: 0,
+              sequence_number: nextSeq(),
             });
           }
           return;
         }
 
-        // ── Text content (buffered — accumulate tiny chunks into sensible events) ──
+        // Text content (buffered)
         if (delta.content) {
           startMessageItem();
           textDeltaBuffer += delta.content;
 
-          // Flush when buffer is large enough or hits a boundary
           if (textDeltaBuffer.length >= MIN_FLUSH_SIZE || BOUNDARY_RE.test(textDeltaBuffer.slice(-8))) {
             flushTextDelta();
           }
@@ -277,7 +396,6 @@ export function streamChatToResponses(
         while (true) {
           const { done, value } = await reader.read();
           if (done) {
-            // Drain remaining buffer
             if (buffer.trim()) {
               for (const line of buffer.split('\n')) {
                 const t = line.trim();
@@ -309,8 +427,11 @@ export function streamChatToResponses(
 
       // ── Completion ────────────────────────────────────────────────────
 
-      finishCurrentItem();
+      // Finish the last open item and capture it
+      const lastItem = finishCurrentItem();
+      if (lastItem) outputItems.push(lastItem);
 
+      // Build usage
       const usage: any = {};
       if (lastUsage) {
         if (lastUsage.prompt_tokens !== undefined) usage.input_tokens = lastUsage.prompt_tokens;
@@ -327,11 +448,29 @@ export function streamChatToResponses(
           id: responseId,
           object: 'response',
           created_at,
-          model,
           status: responseStatus,
-          output: [],
+          completed_at: Math.floor(Date.now() / 1000),
+          error: null,
+          incomplete_details: null,
+          instructions: null,
+          max_output_tokens: null,
+          model,
+          output: outputItems,
+          parallel_tool_calls: true,
+          previous_response_id: null,
+          reasoning: { effort: null, summary: null },
+          store: true,
+          temperature: 1,
+          text: { format: { type: 'text' } },
+          tool_choice: 'auto',
+          tools: [],
+          top_p: 1,
+          truncation: 'disabled',
           usage: Object.keys(usage).length > 0 ? usage : null,
+          user: null,
+          metadata: {},
         },
+        sequence_number: nextSeq(),
       });
 
       controller.close();
