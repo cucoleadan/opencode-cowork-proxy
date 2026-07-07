@@ -1,4 +1,4 @@
-import { extractCachedTokens, extractOutputTokens, extractUncachedInputTokens } from '../../cache';
+import { extractCachedTokens, extractOutputTokens, extractUncachedInputTokens } from '../../utils/tokens.js';
 
 function parseToolArguments(value: string | undefined): Record<string, unknown> {
   if (!value) return {};

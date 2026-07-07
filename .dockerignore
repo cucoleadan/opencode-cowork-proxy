@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.git/
+.wrangler/
+.vercel/
+*.md
+test/
+docs/

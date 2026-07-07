@@ -3,3 +3,8 @@ dist/
 .env
 *.log
 .DS_Store
+.wrangler/
+.vercel/
+.vercel
+.netlify/
+package-lock.json

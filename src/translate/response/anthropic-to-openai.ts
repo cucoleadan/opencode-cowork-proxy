@@ -1,7 +1,7 @@
 /**
  * Converts Anthropic Messages response to OpenAI Chat Completions response.
  */
-import { extractInputTokens, extractOutputTokens } from '../../cache';
+import { extractInputTokens, extractOutputTokens } from '../../utils/tokens.js';
 
 export function formatAnthropicToOpenAI(response: any, model: string): any {
   const content = response.content || [];

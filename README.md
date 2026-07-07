@@ -1,10 +1,8 @@
-# OpenCode Cowork Proxy Worker
+# OpenCode Cowork Proxy
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cucoleadan/opencode-cowork-proxy)
+**Bun API proxy** — translates between Anthropic (`/v1/messages`) and OpenAI (`/v1/chat/completions`) formats.
 
-This project lets Claude use OpenCode Go models, and some OpenCode Zen models.
-
-Claude normally speaks the Anthropic API format. OpenCode Go mostly speaks OpenAI-compatible API format. This small Cloudflare Worker sits in the middle and translates between them.
+Claude normally speaks the Anthropic API format. OpenCode Go mostly speaks OpenAI-compatible API format. This proxy sits in the middle and translates between them.
 
 I covered how to set this up in Claude in [How to Use Claude Code for Free with OpenCode](https://vibestacklab.substack.com/p/how-to-use-claude-code-for-free-with).
 
@@ -32,11 +30,11 @@ These models are available at `https://opencode.ai/zen/v1/chat/completions` via 
 
 If you want the fastest working setup, use `mimo-v2.5-free` as the first model.
 
-1. Deploy this Worker to Cloudflare.
-2. Copy your deployed Worker URL.
+1. Deploy this proxy to your server (see [Deploy](#deploy)).
+2. Copy your deployed proxy URL.
 3. In Claude, open **Configure third-party Inference**.
 4. Choose the gateway / third-party inference option.
-5. Set the base URL to `YOUR_DEPLOYED_WORKER_URL/zen`.
+5. Set the base URL to `YOUR_DEPLOYED_PROXY_URL/zen`.
 6. Set the auth scheme to `x-api-key`.
 7. Paste your OpenCode API key.
 8. Add `mimo-v2.5-free` as the model name.
@@ -50,7 +48,7 @@ Use these values in Claude's **Configure third-party Inference** screen:
 | Setting | Value |
 |---------|-------|
 | Provider | Gateway / third-party inference gateway |
-| Base URL | `YOUR_DEPLOYED_WORKER_URL/zen` |
+| Base URL | `YOUR_DEPLOYED_PROXY_URL/zen` |
 | Auth scheme | `x-api-key` |
 | API key | Your OpenCode API key |
 | Models | Add manually, for example `mimo-v2.5-free` |
@@ -59,17 +57,17 @@ For the default example above, use `/zen` because `mimo-v2.5-free` is a Zen mode
 
 ## What This Does
 
-The Worker accepts Claude's Anthropic-style requests at `/v1/messages`, converts them to OpenAI-style requests, and sends them to OpenCode Go by default.
+The proxy accepts Claude's Anthropic-style requests at `/v1/messages`, converts them to OpenAI-style requests, and sends them to OpenCode Go by default.
 
-You can choose an OpenCode upstream by adding a prefix to the Worker URL:
+You can choose an OpenCode upstream by adding a prefix to the proxy URL:
 
-| Worker URL suffix | Upstream |
+| Proxy URL suffix | Upstream |
 |-------------------|----------|
 | no suffix | OpenCode Go |
 | `/go` | OpenCode Go |
 | `/zen` | OpenCode Zen |
 
-For example, use `YOUR_DEPLOYED_WORKER_URL/go` for Go models and `YOUR_DEPLOYED_WORKER_URL/zen` for Zen models.
+For example, use `YOUR_DEPLOYED_PROXY_URL/go` for Go models and `YOUR_DEPLOYED_PROXY_URL/zen` for Zen models.
 
 It also handles tool calls, streaming, and DeepSeek reasoning output so coding-agent workflows work correctly.
 
@@ -98,9 +96,9 @@ Known Zen model categories that do not work yet through this proxy:
 
 Use `/go` for OpenCode Go. Use `/zen` only for Zen models listed as OpenAI-compatible chat models in the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints).
 
-## For Developers (OpenCode Cowork Proxy Worker)
+## For Developers (OpenCode Cowork Proxy)
 
-Technically, this is a Cloudflare Worker gateway that lets Anthropic/Claude clients talk to OpenAI-compatible APIs, and lets OpenAI clients talk to Anthropic-compatible APIs.
+Technically, this is a Bun API proxy that lets Anthropic/Claude clients talk to OpenAI-compatible APIs, and lets OpenAI clients talk to Anthropic-compatible APIs.
 
 The default upstream is [OpenCode Go](https://opencode.ai/docs/go/#endpoints):
 
@@ -118,18 +116,18 @@ OpenAI SDK              ->  /v1/chat/completions   ->  Anthropic upstream with x
 
 ## Detailed Claude Setup
 
-Use Claude's **Configure third-party Inference** flow and add the Worker as a custom gateway.
+Use Claude's **Configure third-party Inference** flow and add the proxy as a custom gateway.
 
 Configure the gateway like this:
 
 | Setting | Value |
 |---------|-------|
-| Base URL | Your deployed Worker URL, or add `/go` or `/zen` |
+| Base URL | Your deployed proxy URL, or add `/go` or `/zen` |
 | Auth scheme | `x-api-key` |
 | API key | Your OpenCode Go API key |
 | Model | Add manually, for example `deepseek-v4-pro` |
 
-Do not include `/v1/messages` in the Claude base URL. Claude will call `/v1/messages`; the Worker handles that path.
+Do not include `/v1/messages` in the Claude base URL. Claude will call `/v1/messages`; the proxy handles that path.
 
 Use `/go` for OpenCode Go subscription models. Use `/zen` only for OpenCode Zen models available through the OpenAI-compatible `/chat/completions` endpoint. Zen GPT `/responses`, Zen Claude `/messages`, and Zen Gemini model-specific endpoints are not supported yet.
 
@@ -166,12 +164,12 @@ For OpenCode's own config files, model IDs use the `opencode-go/<model-id>` form
 
 ### `claude.json` Example
 
-You can also configure Claude with a `claude.json` gateway entry. Replace the Worker URL and API key with your own values.
+You can also configure Claude with a `claude.json` gateway entry. Replace the proxy URL and API key with your own values.
 
 ```json
 {
   "inferenceProvider": "gateway",
-  "inferenceGatewayBaseUrl": "YOUR_DEPLOYED_WORKER_URL/go",
+  "inferenceGatewayBaseUrl": "YOUR_DEPLOYED_PROXY_URL/go",
   "inferenceGatewayApiKey": "YOUR_OPENCODE_GO_API_KEY",
   "inferenceGatewayAuthScheme": "x-api-key",
   "inferenceModels": [
@@ -221,23 +219,45 @@ You can also configure Claude with a `claude.json` gateway entry. Replace the Wo
 }
 ```
 
-## Deploy On Cloudflare
+## Deploy
 
-This project is intended to run as a Cloudflare Worker. Deploy it to Cloudflare using either the deploy button above or Cloudflare's Git-based Worker deployment flow.
+Deploy on any Bun-compatible platform (VPS, Railway, Render, Docker). Bun runs TypeScript natively — no build step needed.
 
-Use these settings when connecting the repository in Cloudflare:
+### Quick start
+
+```bash
+# Install dependencies
+bun install
+
+# Development with hot reload
+bun dev
+
+# Type check (optional)
+bun run build
+
+# Start production server
+bun start
+```
+
+### Docker deployment
+
+```bash
+# Build image
+docker build -t opencode-proxy .
+
+# Run
+docker run -d -p 3000:3000 opencode-proxy
+```
 
 | Setting | Value |
 |---------|-------|
-| Build command | empty |
-| Deploy command | `npm run deploy` |
-| Production branch | `main` |
-
-Do not deploy this as a normal Node.js web app. `wrangler deploy` builds and publishes the Worker from `wrangler.toml`.
+| Port | `3000` (configurable via `PORT` env) |
+| Start command | `bun start` or `bun run src/index.ts` |
+| Build command | (none — Bun runs TypeScript natively) |
 
 ## Configuration
 
-The Worker is zero-config by default. It forwards to OpenCode Go using OpenAI-compatible format. You can also route to OpenCode Zen by adding `/zen` to the Worker URL.
+The proxy is zero-config by default. It forwards to OpenCode Go using OpenAI-compatible format. You can also route to OpenCode Zen by adding `/zen` to the proxy URL.
 
 Optional request headers:
 
@@ -264,21 +284,21 @@ Prefix routes:
 Claude Desktop may reject model names that don't look like Anthropic models (e.g. `claude-sonnet-4-5` or `anthropic/claude-*`). To work around this, embed the real model name in the URL path after the prefix:
 
 ```
-YOUR_DEPLOYED_WORKER_URL/zen/mimo-v2.5-free   # free Zen models
-YOUR_DEPLOYED_WORKER_URL/go/deepseek-v4-pro   # paid Go models
+YOUR_DEPLOYED_PROXY_URL/zen/mimo-v2.5-free   # free Zen models
+YOUR_DEPLOYED_PROXY_URL/go/deepseek-v4-pro   # paid Go models
 ```
 
-Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/zen/mimo-v2.5-free/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
+Claude appends `/v1/messages`, so the full request becomes `YOUR_PROXY_URL/zen/mimo-v2.5-free/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
 
 **Usage:**
 1. Configure Claude with any Anthropic-looking model name (e.g. `claude-sonnet-4-5-20250514`) — this passes Claude's client-side validation.
-2. Set the base URL to `YOUR_WORKER_URL/zen/REAL_MODEL_ID` (replace `REAL_MODEL_ID` with the actual OpenCode model).
+2. Set the base URL to `YOUR_PROXY_URL/zen/REAL_MODEL_ID` (replace `REAL_MODEL_ID` with the actual OpenCode model).
 3. The proxy silently maps the model for the upstream request.
 4. The response uses the original model name you configured, so Claude sees consistency.
 
 | Setting | Value |
 |---------|-------|
-| Base URL | `YOUR_WORKER_URL/zen/mimo-v2.5-free` |
+| Base URL | `YOUR_PROXY_URL/zen/mimo-v2.5-free` |
 | Auth scheme | `x-api-key` |
 | API key | Your OpenCode API key |
 | Model | `claude-sonnet-4-5-20250514` (any Anthropic-looking name) |
@@ -301,7 +321,7 @@ Point any OpenAI-compatible client at the gateway. By default, `/v1/chat/complet
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="YOUR_DEPLOYED_WORKER_URL/v1",
+    base_url="YOUR_DEPLOYED_PROXY_URL/v1",
     api_key="your-opencode-go-api-key",
 )
 
@@ -316,7 +336,7 @@ response = client.chat.completions.create(
 Set `x-upstream-format: anthropic` and point `x-upstream-url` at an Anthropic-compatible API.
 
 ```bash
-curl YOUR_DEPLOYED_WORKER_URL/v1/chat/completions \
+curl YOUR_DEPLOYED_PROXY_URL/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "x-api-key: YOUR_ANTHROPIC_KEY" \
   -H "x-upstream-url: https://api.anthropic.com" \
@@ -344,16 +364,17 @@ Cache hit tokens from OpenAI-compatible usage metadata are mapped back to Anthro
 ## Development
 
 ```bash
-npm install
-npm test
-npm run deploy -- --dry-run
+bun install
+bun dev          # development with hot reload
+bun test         # run tests
+bun run build    # type check (optional)
 ```
 
 Project structure:
 
 ```text
 src/
-├── index.ts                          Main Worker router and auth gate
+├── index.ts                          Main proxy router and auth gate
 ├── auth.ts                           API key extraction and validation
 ├── cache.ts                          Prompt cache key utilities
 └── translate/
