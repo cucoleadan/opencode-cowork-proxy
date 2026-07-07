@@ -297,6 +297,11 @@ function collapseSameRole(messages: any[]): any[] {
     const curr = messages[i];
 
     if (prev.role === curr.role) {
+      // Never merge tool messages — each has a unique tool_call_id
+      if (prev.role === 'tool' || curr.role === 'tool') {
+        result.push(curr);
+        continue;
+      }
       // For assistant messages, merge tool_calls separately from content
       if (prev.role === 'assistant' && curr.tool_calls) {
         prev.tool_calls = [...(prev.tool_calls || []), ...curr.tool_calls];
@@ -306,7 +311,7 @@ function collapseSameRole(messages: any[]): any[] {
         }
         continue;
       }
-      // Regular content merge for other roles
+      // Regular content merge for other roles (user, system)
       const prevContent = typeof prev.content === 'string' ? prev.content : JSON.stringify(prev.content);
       const currContent = typeof curr.content === 'string' ? curr.content : JSON.stringify(curr.content);
       prev.content = prevContent + '\n' + currContent;
