@@ -419,6 +419,12 @@ app.all('*', authMiddleware, async (c) => {
     }
     console.log(`[responses] body has previous_response_id=${!!body.previous_response_id}, conversation=${!!body.conversation}`);
     console.log(`[responses] input items: ${Array.isArray(body.input) ? body.input.map((i: any) => `${i.type||'unknown'}`).join(', ') : typeof body.input}`);
+    if (Array.isArray(body.input)) {
+      const firstMsg = body.input.find((i: any) => i.type === 'message' || i.role === 'user');
+      console.log(`[responses] first msg sample: role=${firstMsg?.role}, type=${firstMsg?.type}, content_type=${typeof firstMsg?.content}, hasTextParts=${Array.isArray(firstMsg?.content) && firstMsg.content.some((p:any)=>p.type==='text')}`);
+      const msgRoles = body.input.filter((i: any) => i.type === 'message').map((i: any) => i.role).join(',');
+      console.log(`[responses] message roles (first 20): ${msgRoles.slice(0, 120)}`);
+    }
     console.log(`[responses] fallback to Chat, chatBody model=${chatBody.model}, messages=${chatBody.messages?.length}, tools=${chatBody.tools?.length}, tool_choice=${JSON.stringify(chatBody.tool_choice)}`);
     console.log(`[responses] chatBody messages roles: ${chatBody.messages?.map((m: any) => `${m.role}${m.tool_call_id ? `(${m.tool_call_id.slice(0,10)})` : ''}`).join(', ')}`);
 

@@ -22,7 +22,7 @@ function inputItemToMessage(item: any): { role: string; content: any; tool_call_
     }
     if (Array.isArray(item.content)) {
       const parts = item.content.map((part: any) => {
-        if (part.type === 'text' && part.text) {
+        if ((part.type === 'text' || part.type === 'input_text') && part.text) {
           return { type: 'text', text: part.text };
         }
         if (part.type === 'image_url' || part.image_url) {
@@ -31,13 +31,15 @@ function inputItemToMessage(item: any): { role: string; content: any; tool_call_
         return null;
       }).filter(Boolean);
       if (parts.length > 0) return { role, content: parts };
-      // Empty content array — pass empty string for turn ordering
+      // Empty content array — try string content
+      if (typeof item.content === 'string') return { role, content: item.content };
+      // Keep non-user messages for turn ordering
       if (role === 'user') return null;
       return { role, content: '' };
     }
     // Null/undefined content — keep assistant messages for turn ordering
-    if (role === 'user') return null;
-    return { role, content: '' };
+    if (role === 'user' && !item.content) return null;
+    return { role, content: item.content || '' };
   }
 
   // input_text item

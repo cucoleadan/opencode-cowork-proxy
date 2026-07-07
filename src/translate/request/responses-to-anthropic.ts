@@ -54,7 +54,7 @@ function mapInputItem(item: any): { role: string; content: any } | null {
 function contentPartToBlock(part: any): any | null {
   if (!part || typeof part !== 'object') return null;
 
-  if (part.type === 'text' && part.text) {
+  if ((part.type === 'text' || part.type === 'input_text' || part.type === 'output_text') && part.text) {
     return { type: 'text', text: part.text };
   }
 
