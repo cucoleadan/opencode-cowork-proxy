@@ -10,27 +10,32 @@ I covered how to set this up in Claude in [How to Use Claude Code for Free with 
 
 ### Image / Vision Support
 
-When you attach an image in Claude Code and send it through this proxy, the request is automatically routed to **Qwen3.6 Plus** (`qwen3.6-plus`) — a vision-capable model available on both OpenCode Go and OpenCode Zen. This happens transparently: the proxy detects image blocks in your request, translates them to OpenAI's image format, and overrides the model to Qwen3.6 Plus so the model can actually see the image.
+When you attach an image in Claude Code and send it through this proxy, the request is automatically routed to **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`), a vision-capable model available on both OpenCode Go and OpenCode Zen. This happens transparently: the proxy detects image blocks in your request, translates them to OpenAI's image format, and overrides the model to DeepSeek V4.1 Flash so the model can actually see the image.
 
-No configuration needed — it just works as long as you have an OpenCode Go or Zen subscription.
+No configuration needed. It works as long as you have an OpenCode Go or Zen subscription.
 
 ## Free Models
 
-We support a pay-as-you-go model. Below are the prices per 1M tokens for completely free models available through OpenCode Zen.
+OpenCode Zen keeps a rotating list of free chat models. These are the ones currently listed for `/zen`, checked against `https://opencode.ai/zen/v1/models` in December 2026.
 
 | Model | Model ID | Input | Output | Cached Read |
 |-------|----------|-------|--------|-------------|
 | Big Pickle | `big-pickle` | Free | Free | Free |
-| DeepSeek V4 Flash Free | `deepseek-v4-flash-free` | Free | Free | Free |
-| MiMo-V2.5 Free | `mimo-v2.5-free` | Free | Free | Free |
-| North Mini Code Free | `north-mini-code-free` | Free | Free | Free |
-| Nemotron 3 Ultra Free | `nemotron-3-ultra-free` | Free | Free | Free |
+| DeepSeek V4.1 Flash 1214 Free | `deepseek-v4.1-flash-free` | Free | Free | Free |
+| Flint 1.1 Free | `flint-v1.1-free` | Free | Free | Free |
+| Hy4 flash Free | `hy4-flash-free` | Free | Free | Free |
+| Iceman Free | `iceman-free` | Free | Free | Free |
+| MiMo-V2.6-Flash Free | `mimo-v2.6-flash-free` | Free | Free | Free |
+| Nemotron 3.5 Lightning Free | `nemotron-3.5-lightning-free` | Free | Free | Free |
+| Nemotron 3.5 Super VL Free | `nemotron-3.5-super-vl-free` | Free | Free | Free |
 
-These models are available at `https://opencode.ai/zen/v1/chat/completions` via the `/zen` prefix. For the full model list and latest pricing, see the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints).
+These models are available at `https://opencode.ai/zen/v1/chat/completions` via the `/zen` prefix. Free models are limited-time offers, so check the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints) before relying on one. Free Zen models that use the Responses API (`muse-ember-1.1-free`, `subq-savant-1.4-free`) do not work through this proxy yet.
+
+OpenCode Go also lists two free models, `beam-contributor` and `iceman-contributor-free`. Both use the chat-completions path and work through `/go`.
 
 ## Set Up In Claude
 
-If you want the fastest working setup, use `mimo-v2.5-free` as the first model.
+If you want the fastest working setup, use `mimo-v2.6-flash-free` as the first model.
 
 1. Deploy this Worker to Cloudflare.
 2. Copy your deployed Worker URL.
@@ -39,7 +44,7 @@ If you want the fastest working setup, use `mimo-v2.5-free` as the first model.
 5. Set the base URL to `YOUR_DEPLOYED_WORKER_URL/zen`.
 6. Set the auth scheme to `x-api-key`.
 7. Paste your OpenCode API key.
-8. Add `mimo-v2.5-free` as the model name.
+8. Add `mimo-v2.6-flash-free` as the model name.
 
 Important: do not add `/v1/messages` to the URL. Claude adds that path automatically.
 
@@ -53,9 +58,9 @@ Use these values in Claude's **Configure third-party Inference** screen:
 | Base URL | `YOUR_DEPLOYED_WORKER_URL/zen` |
 | Auth scheme | `x-api-key` |
 | API key | Your OpenCode API key |
-| Models | Add manually, for example `mimo-v2.5-free` |
+| Models | Add manually, for example `mimo-v2.6-flash-free` |
 
-For the default example above, use `/zen` because `mimo-v2.5-free` is a Zen model. Use `/go` for OpenCode Go models instead. Do not add `/v1/messages` yourself. Claude adds the API path automatically.
+For the default example above, use `/zen` because `mimo-v2.6-flash-free` is a Zen model. Use `/go` for OpenCode Go models instead. Do not add `/v1/messages` yourself. Claude adds the API path automatically.
 
 ## What This Does
 
@@ -73,7 +78,7 @@ For example, use `YOUR_DEPLOYED_WORKER_URL/go` for Go models and `YOUR_DEPLOYED_
 
 It also handles tool calls, streaming, and DeepSeek reasoning output so coding-agent workflows work correctly.
 
-Important: this proxy has been live-tested with `minimax-m3` and `minimax-m2.7`. Other OpenCode Go models are included from the public OpenCode Go model list, but provider behavior can vary, especially around streaming usage/token accounting.
+Important: this proxy has been live-tested with `minimax-m3`. Other OpenCode Go models are included from the public OpenCode Go model list, but provider behavior can vary, especially around streaming usage/token accounting.
 
 ## Important Zen Limitation
 
@@ -85,16 +90,16 @@ Known Zen model categories that should work through `/zen`:
 
 | Zen model category | Examples |
 |--------------------|----------|
-| OpenAI-compatible chat models | `minimax-m2.7`, `minimax-m2.5`, `mimo-v2.5-free`, `glm-5.2`, `glm-5.1`, `glm-5`, `kimi-k2.5`, `kimi-k2.6`, `grok-build-0.1`, `big-pickle`, `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4-flash-free`, `north-mini-code-free`, `nemotron-3-ultra-free` |
+| OpenAI-compatible chat models | `minimax-m3`, `minimax-m2.7`, `minimax-m2.5`, `glm-5.3`, `glm-5.3-flash`, `kimi-k3`, `kimi-k3.1-pro`, `deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-fast`, `deepseek-v4.1-flash-ultra-fast`, `qwen3.8-max`, `qwen3.8-omni-flash`, `mistral-large-4`, `amazon-ergo-1.0`, `big-pickle`, `deepseek-v4.1-flash-free`, `flint-v1.1-free`, `hy4-flash-free`, `iceman-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`, `nemotron-3.5-super-vl-free` |
 
 Known Zen model categories that do not work yet through this proxy:
 
 | Zen model category | Why it does not work yet |
 |--------------------|--------------------------|
-| GPT models such as `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `gpt-5.3-codex`, `gpt-5.2` | Zen exposes these through `/responses`, and this proxy does not yet translate Anthropic Messages to OpenAI Responses API. |
-| Claude models such as `claude-opus-4-8`, `claude-sonnet-4-6`, `claude-haiku-4-5` | Zen exposes these through `/messages`; this proxy's `/zen` Claude path currently translates to OpenAI-compatible `/chat/completions`. |
-| Qwen models such as `qwen3.7-max`, `qwen3.7-plus`, `qwen3.6-plus`, `qwen3.5-plus` | Zen exposes these through `/messages` (Anthropic-compatible), not `/chat/completions`. |
-| Gemini models such as `gemini-3.5-flash`, `gemini-3.1-pro`, `gemini-3-flash` | Zen exposes these through model-specific endpoints, not the generic chat-completions path used here. |
+| Responses-only models such as `gpt-6-luna`, `gpt-5.6-luna`, `grok-4.7`, `gpt-5.4` | Zen exposes these through `/responses`, and this proxy does not yet translate Anthropic Messages to OpenAI Responses API. |
+| Claude models such as `claude-opus-5-5`, `claude-sonnet-5`, `claude-haiku-5-5` | Zen exposes these through `/messages`; this proxy's `/zen` Claude path currently translates to OpenAI-compatible `/chat/completions`. |
+| Qwen models such as `qwen3.8-flash`, `qwen3.6-plus`, `qwen3.5-plus` | Zen exposes these through `/messages` (Anthropic-compatible), not `/chat/completions`. |
+| Gemini models such as `gemini-4-argon`, `gemini-4-neon`, `gemini-3.8-flash` | Zen exposes these through model-specific endpoints, not the generic chat-completions path used here. |
 
 Use `/go` for OpenCode Go. Use `/zen` only for Zen models listed as OpenAI-compatible chat models in the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints).
 
@@ -137,24 +142,42 @@ Use `/go` for OpenCode Go subscription models. Use `/zen` only for OpenCode Zen 
 
 Claude may not discover the OpenCode Go models automatically. Add the model manually in **Configure third-party Inference**.
 
-Common OpenCode Go model IDs:
+Common OpenCode Go model IDs, checked against `https://opencode.ai/inference/go/v1/models` in December 2026:
 
-| Model | Model ID | Upstream API style |
-|-------|----------|--------------------|
-| GLM-5.2 | `glm-5.2` | OpenAI-compatible |
-| GLM-5.1 | `glm-5.1` | OpenAI-compatible |
-| Kimi K2.7 | `kimi-k2.7` | OpenAI-compatible |
-| Kimi K2.6 | `kimi-k2.6` | OpenAI-compatible |
-| DeepSeek V4 Pro | `deepseek-v4-pro` | OpenAI-compatible |
-| DeepSeek V4 Flash | `deepseek-v4-flash` | OpenAI-compatible |
-| MiMo-V2.5-Pro | `mimo-v2.5-pro` | OpenAI-compatible |
-| MiMo-V2.5 | `mimo-v2.5` | OpenAI-compatible |
-| MiniMax M3 | `minimax-m3` | Anthropic-compatible upstream |
-| MiniMax M2.7 | `minimax-m2.7` | Anthropic-compatible upstream |
-| MiniMax M2.5 | `minimax-m2.5` | Anthropic-compatible upstream |
-| Qwen3.7 Max | `qwen3.7-max` | Anthropic-compatible upstream |
-| Qwen3.7 Plus | `qwen3.7-plus` | Anthropic-compatible upstream |
-| Qwen3.6 Plus | `qwen3.6-plus` | Anthropic-compatible upstream |
+| Model | Model ID | Native API |
+|-------|----------|------------|
+| GLM-5.4 | `glm-5.4` | Chat Completions |
+| GLM-5.3 | `glm-5.3` | Chat Completions |
+| GLM-5.3-Flash | `glm-5.3-flash` | Chat Completions |
+| Kimi K3.1 Pro | `kimi-k3.1-pro` | Chat Completions |
+| Kimi K3 | `kimi-k3` | Chat Completions |
+| DeepSeek V4 Pro | `deepseek-v4-pro` | Chat Completions |
+| DeepSeek V4.1 Flash 1214 | `deepseek-v4.1-flash` | Chat Completions |
+| DeepSeek V4.1 Flash 1214 Fast | `deepseek-v4.1-flash-fast` | Chat Completions |
+| MiMo-V2.6-Pro | `mimo-v2.6-pro` | Chat Completions |
+| MiMo-V2.6-Flash | `mimo-v2.6-flash` | Chat Completions |
+| MiniMax M4 | `minimax-m4` | Chat Completions |
+| MiniMax M3.1 Flash | `minimax-m3.1-flash` | Chat Completions |
+| MiniMax M3 | `minimax-m3` | Messages |
+| Qwen4 Max | `qwen4-max` | Messages |
+| Qwen3.8 Max | `qwen3.8-max` | Messages |
+| Qwen3.8 Flash | `qwen3.8-flash` | Messages |
+| Qwen3.7 Plus | `qwen3.7-plus` | Messages |
+| Hy4 | `hy4` | Chat Completions |
+| Hy4 flash | `hy4-flash` | Chat Completions |
+| LongCat-2.5 | `longcat-2.5` | Chat Completions |
+| Step 5 | `step-5` | Chat Completions |
+| Claude Haiku 5.5 | `claude-haiku-5-5` | Messages |
+| GPT-6 Luna | `gpt-6-luna` | Responses |
+| GPT-5.6 Luna | `gpt-5.6-luna` | Responses |
+| Grok 4.7 | `grok-4.7` | Responses |
+| Muse Ember 1.1 | `muse-ember-1.1` | Responses |
+| Gemini 4 Argon | `gemini-4-argon` | Generate Content |
+| Beam Contributor | `beam-contributor` | Chat Completions (free) |
+| Iceman Contributor Free | `iceman-contributor-free` | Chat Completions (free) |
+| SubQ Savant 1.4 Free | `subq-savant-1.4-free` | Responses (free) |
+
+The proxy sends translated requests to the Go `/chat/completions` endpoint. OpenCode's docs state that every Go text model also works through the other API formats via Console translation, so the Native API column shows each model's primary API. Go also lists embedding models and decision models (`systemone`), which this proxy does not expose.
 
 For the latest list, see the OpenCode Go endpoint docs:
 
@@ -162,7 +185,7 @@ For the latest list, see the OpenCode Go endpoint docs:
 https://opencode.ai/docs/go/#endpoints
 ```
 
-For OpenCode's own config files, model IDs use the `opencode-go/<model-id>` format. For Claude's third-party inference setup through this proxy, use the raw API model ID such as `deepseek-v4-pro`, `kimi-k2.6`, or `minimax-m3`.
+For OpenCode's own config files, model IDs use the `opencode-go/<model-id>` format. For Claude's third-party inference setup through this proxy, use the raw API model ID such as `deepseek-v4-pro`, `kimi-k3.1-pro`, or `minimax-m3`.
 
 ### `claude.json` Example
 
@@ -176,46 +199,94 @@ You can also configure Claude with a `claude.json` gateway entry. Replace the Wo
   "inferenceGatewayAuthScheme": "x-api-key",
   "inferenceModels": [
     {
-      "name": "glm-5.2"
+      "name": "glm-5.4"
     },
     {
-      "name": "glm-5.1"
+      "name": "glm-5.3"
     },
     {
-      "name": "kimi-k2.7"
+      "name": "glm-5.3-flash"
     },
     {
-      "name": "kimi-k2.6"
+      "name": "kimi-k3.1-pro"
+    },
+    {
+      "name": "kimi-k3"
     },
     {
       "name": "deepseek-v4-pro"
     },
     {
-      "name": "deepseek-v4-flash"
+      "name": "deepseek-v4.1-flash"
     },
     {
-      "name": "mimo-v2.5-pro"
+      "name": "deepseek-v4.1-flash-fast"
     },
     {
-      "name": "mimo-v2.5"
+      "name": "mimo-v2.6-pro"
+    },
+    {
+      "name": "mimo-v2.6-flash"
+    },
+    {
+      "name": "minimax-m4"
+    },
+    {
+      "name": "minimax-m3.1-flash"
     },
     {
       "name": "minimax-m3"
     },
     {
-      "name": "minimax-m2.7"
+      "name": "qwen4-max"
     },
     {
-      "name": "minimax-m2.5"
+      "name": "qwen3.8-max"
     },
     {
-      "name": "qwen3.7-max"
+      "name": "qwen3.8-flash"
     },
     {
       "name": "qwen3.7-plus"
     },
     {
-      "name": "qwen3.6-plus"
+      "name": "hy4"
+    },
+    {
+      "name": "hy4-flash"
+    },
+    {
+      "name": "longcat-2.5"
+    },
+    {
+      "name": "step-5"
+    },
+    {
+      "name": "claude-haiku-5-5"
+    },
+    {
+      "name": "gpt-6-luna"
+    },
+    {
+      "name": "gpt-5.6-luna"
+    },
+    {
+      "name": "grok-4.7"
+    },
+    {
+      "name": "muse-ember-1.1"
+    },
+    {
+      "name": "gemini-4-argon"
+    },
+    {
+      "name": "beam-contributor"
+    },
+    {
+      "name": "iceman-contributor-free"
+    },
+    {
+      "name": "subq-savant-1.4-free"
     }
   ]
 }
@@ -264,11 +335,11 @@ Prefix routes:
 Claude Desktop may reject model names that don't look like Anthropic models (e.g. `claude-sonnet-4-5` or `anthropic/claude-*`). To work around this, embed the real model name in the URL path after the prefix:
 
 ```
-YOUR_DEPLOYED_WORKER_URL/zen/mimo-v2.5-free   # free Zen models
+YOUR_DEPLOYED_WORKER_URL/zen/mimo-v2.6-flash-free   # free Zen models
 YOUR_DEPLOYED_WORKER_URL/go/deepseek-v4-pro   # paid Go models
 ```
 
-Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/zen/mimo-v2.5-free/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
+Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/zen/mimo-v2.6-flash-free/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
 
 **Usage:**
 1. Configure Claude with any Anthropic-looking model name (e.g. `claude-sonnet-4-5-20250514`) — this passes Claude's client-side validation.
@@ -278,7 +349,7 @@ Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/zen/
 
 | Setting | Value |
 |---------|-------|
-| Base URL | `YOUR_WORKER_URL/zen/mimo-v2.5-free` |
+| Base URL | `YOUR_WORKER_URL/zen/mimo-v2.6-flash-free` |
 | Auth scheme | `x-api-key` |
 | API key | Your OpenCode API key |
 | Model | `claude-sonnet-4-5-20250514` (any Anthropic-looking name) |
