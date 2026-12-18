@@ -10,7 +10,7 @@ import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai'
 const GO_UPSTREAM = "https://opencode.ai/zen/go/v1";
 const ZEN_UPSTREAM = "https://opencode.ai/zen/v1";
 const DEFAULT_UPSTREAM = GO_UPSTREAM;
-const VISION_MODEL = "qwen3.6-plus";
+const VISION_MODEL = "deepseek-v4.1-flash";
 
 const API_START_PATHS = new Set(['v1', 'v2']);
 
