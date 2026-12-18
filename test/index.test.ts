@@ -27,12 +27,13 @@ describe('worker routing', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://api.anthropic.com/v1/models', {
       method: 'GET',
-      headers: {
+      headers: expect.objectContaining({
         'Content-Type': 'application/json',
         'X-Api-Key': key,
         'Anthropic-Version': '2023-06-01',
         'Anthropic-Beta': 'tools-2024-04-04',
-      },
+        'User-Agent': 'opencode-cowork-proxy/3.0',
+      }),
     });
   });
 
@@ -83,7 +84,7 @@ describe('worker routing', () => {
 
     await worker.fetch(request);
 
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/go/v1/chat/completions', expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/go/openai/v1/chat/completions', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ Authorization: `Bearer ${key}` }),
     }));
@@ -100,12 +101,12 @@ describe('worker routing', () => {
     const request = new Request('https://proxy.example/zen/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
-      body: JSON.stringify({ model: 'qwen3.5-plus', messages: [{ role: 'user', content: 'hi' }] }),
+      body: JSON.stringify({ model: 'qwen3.8-flash', messages: [{ role: 'user', content: 'hi' }] }),
     });
 
     await worker.fetch(request);
 
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/v1/chat/completions', expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/openai/v1/chat/completions', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ Authorization: `Bearer ${key}` }),
     }));
@@ -126,7 +127,7 @@ describe('worker routing', () => {
     const request = new Request('https://proxy.example/zen/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
-      body: JSON.stringify({ model: 'minimax-m2.5-free', messages: [{ role: 'user', content: 'hi' }] }),
+      body: JSON.stringify({ model: 'minimax-m3', messages: [{ role: 'user', content: 'hi' }] }),
     });
 
     const response = await worker.fetch(request);
@@ -149,9 +150,12 @@ describe('worker routing', () => {
 
     await worker.fetch(request);
 
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/go/v1/models', {
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/go/openai/v1/models', {
       method: 'GET',
-      headers: { Authorization: `Bearer ${key}` },
+      headers: expect.objectContaining({
+        Authorization: `Bearer ${key}`,
+        'User-Agent': 'opencode-cowork-proxy/3.0',
+      }),
     });
   });
 
@@ -166,9 +170,12 @@ describe('worker routing', () => {
 
     await worker.fetch(request);
 
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/v1/models', {
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/openai/v1/models', {
       method: 'GET',
-      headers: { Authorization: `Bearer ${key}` },
+      headers: expect.objectContaining({
+        Authorization: `Bearer ${key}`,
+        'User-Agent': 'opencode-cowork-proxy/3.0',
+      }),
     });
   });
 
@@ -184,7 +191,7 @@ describe('worker routing', () => {
       },
     );
 
-    const request = new Request('https://proxy.example/go/minimax-m2.5-free/v1/messages', {
+    const request = new Request('https://proxy.example/go/minimax-m3/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({
@@ -194,8 +201,8 @@ describe('worker routing', () => {
     });
 
     const response = await worker.fetch(request);
-    expect(capturedBody.model).toBe('minimax-m2.5-free');
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/go/v1/chat/completions', expect.anything());
+    expect(capturedBody.model).toBe('minimax-m3');
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/go/openai/v1/chat/completions', expect.anything());
   });
 
   it('overrides model from URL path segment with /zen prefix', async () => {
@@ -210,7 +217,7 @@ describe('worker routing', () => {
       },
     );
 
-    const request = new Request('https://proxy.example/zen/minimax-m2.5-free/v1/messages', {
+    const request = new Request('https://proxy.example/zen/minimax-m3/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({
@@ -220,8 +227,8 @@ describe('worker routing', () => {
     });
 
     await worker.fetch(request);
-    expect(capturedBody.model).toBe('minimax-m2.5-free');
-    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/zen/v1/chat/completions', expect.anything());
+    expect(capturedBody.model).toBe('minimax-m3');
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/openai/v1/chat/completions', expect.anything());
   });
 
   it('returns original model name in response body when model override is active', async () => {
@@ -232,7 +239,7 @@ describe('worker routing', () => {
       }),
     );
 
-    const request = new Request('https://proxy.example/go/minimax-m2.5-free/v1/messages', {
+    const request = new Request('https://proxy.example/go/minimax-m3/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({
@@ -325,7 +332,7 @@ describe('worker routing', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key },
       body: JSON.stringify({
-        model: 'mimo-v2.5-free',
+        model: 'mimo-v2.6-flash-free',
         messages: [{
           role: 'user',
           content: [
@@ -339,5 +346,193 @@ describe('worker routing', () => {
 
     await worker.fetch(request);
     expect(capturedBody.model).toBe('deepseek-v4.1-flash');
+  });
+
+  it('routes /console-prefixed Anthropic requests to Console pay-as-you-go', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const request = new Request('https://proxy.example/console/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    await worker.fetch(request);
+
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/openai/v1/chat/completions', expect.objectContaining({
+      method: 'POST',
+    }));
+  });
+
+  it('forwards inbound x-opencode-session to OpenCode Go', async () => {
+    let capturedInit: any = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (_url, init: any) => {
+        capturedInit = init;
+        return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    );
+
+    const request = new Request('https://proxy.example/go/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': key,
+        'x-opencode-session': 'ses_inbound_123',
+      },
+      body: JSON.stringify({ model: 'glm-5.3-flash', messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    await worker.fetch(request);
+
+    expect(capturedInit.headers['x-opencode-session']).toBe('ses_inbound_123');
+    expect(capturedInit.headers['User-Agent']).toBe('opencode-cowork-proxy/3.0');
+  });
+
+  it('generates a stable x-opencode-session from the conversation when missing', async () => {
+    const sessions: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (_url, init: any) => {
+        sessions.push(init.headers['x-opencode-session']);
+        return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    );
+
+    const body = {
+      model: 'glm-5.3-flash',
+      system: 'You are terse.',
+      messages: [{ role: 'user', content: 'Hi there' }],
+    };
+
+    for (let i = 0; i < 2; i++) {
+      await worker.fetch(new Request('https://proxy.example/go/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key },
+        body: JSON.stringify(body),
+      }));
+    }
+
+    expect(sessions[0]).toMatch(/^ses_/);
+    expect(sessions[0]).toBe(sessions[1]);
+  });
+
+  it('uses a stable session id on the OpenAI chat completions pass-through path', async () => {
+    const sessions: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (_url, init: any) => {
+        sessions.push(init.headers['x-opencode-session']);
+        return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    );
+
+    const body = {
+      model: 'glm-5.3-flash',
+      messages: [{ role: 'system', content: 'You are terse.' }, { role: 'user', content: 'Hi there' }],
+    };
+
+    for (let i = 0; i < 2; i++) {
+      await worker.fetch(new Request('https://proxy.example/go/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'authorization': `Bearer ${key}` },
+        body: JSON.stringify(body),
+      }));
+    }
+
+    expect(sessions[0]).toMatch(/^ses_/);
+    expect(sessions[0]).toBe(sessions[1]);
+  });
+
+  it('routes OpenCode Anthropic pass-through to the anthropic messages path', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{"content":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+
+    const request = new Request('https://proxy.example/go/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': key,
+        'x-upstream-format': 'anthropic',
+      },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    await worker.fetch(request);
+
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/go/anthropic/v1/messages', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({
+        'X-Api-Key': key,
+        'x-opencode-session': expect.stringMatching(/^ses_/),
+      }),
+    }));
+  });
+
+  it('translates OpenAI requests to the OpenCode Anthropic endpoint when requested', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const request = new Request('https://proxy.example/go/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'authorization': `Bearer ${key}`,
+        'x-upstream-format': 'anthropic',
+      },
+      body: JSON.stringify({ model: 'claude-haiku-5-5', messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    await worker.fetch(request);
+
+    expect(fetchMock).toHaveBeenCalledWith('https://opencode.ai/inference/go/anthropic/v1/messages', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({
+        'X-Api-Key': key,
+        'x-opencode-session': expect.stringMatching(/^ses_/),
+      }),
+    }));
+  });
+
+  it('keeps legacy paths for custom x-upstream-url values', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const request = new Request('https://proxy.example/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': key,
+        'x-upstream-url': 'https://api.openai.com/v1',
+      },
+      body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }),
+    });
+
+    await worker.fetch(request);
+
+    expect(fetchMock).toHaveBeenCalledWith('https://api.openai.com/v1/chat/completions', expect.objectContaining({
+      method: 'POST',
+    }));
   });
 });

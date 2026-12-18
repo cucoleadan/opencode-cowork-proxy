@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hashSystemPrompt, hasCacheControl, extractCachedTokens, extractInputTokens, extractOutputTokens, extractUncachedInputTokens } from '../src/cache';
+import { hashSystemPrompt, hashConversation, hasCacheControl, extractCachedTokens, extractInputTokens, extractOutputTokens, extractUncachedInputTokens } from '../src/cache';
 
 describe('hashSystemPrompt', () => {
   it('produces a stable hash for the same string', () => {
@@ -117,5 +117,40 @@ describe('token usage extraction', () => {
     const usage = { inputTokens: 20, outputTokens: 9 };
     expect(extractInputTokens(usage)).toBe(20);
     expect(extractOutputTokens(usage)).toBe(9);
+  });
+});
+
+describe('hashConversation', () => {
+  it('returns null when there is no system prompt or message text', () => {
+    expect(hashConversation(undefined, [])).toBeNull();
+    expect(hashConversation('', [{ role: 'user', content: '' }])).toBeNull();
+  });
+
+  it('produces a stable session id for the same conversation', () => {
+    const a = hashConversation('Be terse.', [{ role: 'user', content: 'Hello' }]);
+    const b = hashConversation('Be terse.', [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: 'Hi' }]);
+    expect(a).toBe(b);
+    expect(a).toMatch(/^ses_/);
+  });
+
+  it('produces different session ids for different first user messages', () => {
+    const a = hashConversation('Be terse.', [{ role: 'user', content: 'Hello' }]);
+    const b = hashConversation('Be terse.', [{ role: 'user', content: 'Goodbye' }]);
+    expect(a).not.toBe(b);
+  });
+
+  it('handles content arrays and system messages inside the message list', () => {
+    const fromSystemBlocks = hashConversation(
+      [{ type: 'text', text: 'Be terse.' }],
+      [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+    );
+    const fromMessageRoles = hashConversation(
+      undefined,
+      [
+        { role: 'system', content: 'Be terse.' },
+        { role: 'user', content: 'Hello' },
+      ],
+    );
+    expect(fromSystemBlocks).toBe(fromMessageRoles);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "opencode-cowork-proxy",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "main": "src/index.ts",
   "scripts": {
     "dev": "npx wrangler dev",
@@ -14,7 +14,7 @@
     "wrangler": "^4.87.0"
   },
   "license": "MIT",
-  "description": "Bidirectional AI API translation gateway for Cloudflare Workers. Anthropic↔OpenAI format bridge.",
+  "description": "Cloudflare Worker that bridges Claude and OpenAI-compatible clients to OpenCode Go and Console models.",
   "dependencies": {
     "hono": "^4.12.17"
   }

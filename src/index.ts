@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { extractApiKey, validateApiKey, authErrorResponse } from './auth';
+import { hashConversation } from './cache';
 import { formatAnthropicToOpenAI } from './translate/request/anthropic-to-openai';
 import { formatOpenAIToAnthropic } from './translate/request/openai-to-anthropic';
 import { formatOpenAIToAnthropic as toAnthropicResponse } from './translate/response/openai-to-anthropic';
@@ -7,10 +8,15 @@ import { formatAnthropicToOpenAI as toOpenAIResponse } from './translate/respons
 import { streamOpenAIToAnthropic } from './translate/stream/openai-to-anthropic';
 import { streamAnthropicToOpenAI } from './translate/stream/anthropic-to-openai';
 
-const GO_UPSTREAM = "https://opencode.ai/zen/go/v1";
-const ZEN_UPSTREAM = "https://opencode.ai/zen/v1";
+const GO_UPSTREAM = "https://opencode.ai/inference/go";
+const CONSOLE_UPSTREAM = "https://opencode.ai/inference";
 const DEFAULT_UPSTREAM = GO_UPSTREAM;
 const VISION_MODEL = "deepseek-v4.1-flash";
+const USER_AGENT = "opencode-cowork-proxy/3.0";
+
+const OPENCODE_CHAT_PATH = "/openai/v1/chat/completions";
+const OPENCODE_MESSAGES_PATH = "/anthropic/v1/messages";
+const OPENCODE_MODELS_PATH = "/openai/v1/models";
 
 const API_START_PATHS = new Set(['v1', 'v2']);
 
@@ -45,7 +51,13 @@ function routeConfig(request: Request): RouteConfig {
   const zenPath = stripPrefix(path, "/zen");
   if (zenPath) {
     const { path: remaining, model } = extractModelSegment(zenPath);
-    return { path: remaining, upstream: ZEN_UPSTREAM, modelOverride: model };
+    return { path: remaining, upstream: CONSOLE_UPSTREAM, modelOverride: model };
+  }
+
+  const consolePath = stripPrefix(path, "/console");
+  if (consolePath) {
+    const { path: remaining, model } = extractModelSegment(consolePath);
+    return { path: remaining, upstream: CONSOLE_UPSTREAM, modelOverride: model };
   }
 
   const { path: remaining, model } = extractModelSegment(path);
@@ -56,20 +68,78 @@ function getUpstream(request: Request, routeUpstream: string): string {
   return request.headers.get("X-Upstream-Url") || routeUpstream;
 }
 
+function normalizeUpstream(upstream: string): string {
+  return upstream.replace(/\/+$/, '');
+}
+
+function isOpenCodeUpstream(upstream: string): boolean {
+  const normalized = normalizeUpstream(upstream);
+  return normalized === GO_UPSTREAM || normalized === CONSOLE_UPSTREAM;
+}
+
+function endpointFor(upstream: string, openCodePath: string, genericPath: string): string {
+  const base = normalizeUpstream(upstream);
+  return `${base}${isOpenCodeUpstream(base) ? openCodePath : genericPath}`;
+}
+
+function chatEndpoint(upstream: string): string {
+  return endpointFor(upstream, OPENCODE_CHAT_PATH, '/chat/completions');
+}
+
+function messagesEndpoint(upstream: string): string {
+  return endpointFor(upstream, OPENCODE_MESSAGES_PATH, '/v1/messages');
+}
+
+function modelsEndpoint(upstream: string, format: "openai" | "anthropic"): string {
+  if (isOpenCodeUpstream(upstream)) {
+    return endpointFor(upstream, format === "anthropic" ? '/v1/models' : OPENCODE_MODELS_PATH, '/models');
+  }
+  return endpointFor(upstream, '/models', format === "anthropic" ? '/v1/models' : '/models');
+}
+
 function upstreamFormat(request: Request): "openai" | "anthropic" {
   const fmt = (request.headers.get("X-Upstream-Format") || "openai").toLowerCase();
   return fmt === "anthropic" ? "anthropic" : "openai";
 }
 
-function anthropicHeaders(request: Request, key: string): Record<string, string> {
+function resolveSessionId(request: Request, body?: any): string {
+  const inbound = request.headers.get("x-opencode-session")?.trim();
+  if (inbound) return inbound;
+
+  const derived = body ? hashConversation(body?.system, body?.messages) : null;
+  if (derived) return derived;
+
+  return `ses_${crypto.randomUUID()}`;
+}
+
+function openaiHeaders(key: string, sessionId: string): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${key}`,
+    "x-opencode-session": sessionId,
+    "User-Agent": USER_AGENT,
+  };
+}
+
+function anthropicHeaders(request: Request, key: string, sessionId: string): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Api-Key": key,
     "Anthropic-Version": request.headers.get("Anthropic-Version") || "2023-06-01",
+    "x-opencode-session": sessionId,
+    "User-Agent": USER_AGENT,
   };
   const beta = request.headers.get("Anthropic-Beta");
   if (beta) headers["Anthropic-Beta"] = beta;
   return headers;
+}
+
+function parseJsonBody(rawBody: string): any {
+  try {
+    return JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
 }
 
 function hasImages(body: any): boolean {
@@ -108,12 +178,10 @@ async function handleRequest(request: Request): Promise<Response> {
           req.model = VISION_MODEL;
         }
         const openaiReq = formatAnthropicToOpenAI(req);
-        const res = await fetch(`${upstream}/chat/completions`, {
+        const sessionId = resolveSessionId(request, req);
+        const res = await fetch(chatEndpoint(upstream), {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${key}`,
-          },
+          headers: openaiHeaders(key!, sessionId),
           body: JSON.stringify(openaiReq),
         });
         if (!res.ok) return upstreamErrorResponse(res, await res.text());
@@ -130,10 +198,12 @@ async function handleRequest(request: Request): Promise<Response> {
       }
 
       // Pass-through to Anthropic upstream
-      const res = await fetch(`${upstream}/v1/messages`, {
+      const rawBody = await request.text();
+      const sessionId = resolveSessionId(request, parseJsonBody(rawBody));
+      const res = await fetch(messagesEndpoint(upstream), {
         method: "POST",
-        headers: anthropicHeaders(request, key!),
-        body: await request.text(),
+        headers: anthropicHeaders(request, key!, sessionId),
+        body: rawBody,
       });
       return res;
   }
@@ -147,9 +217,10 @@ async function handleRequest(request: Request): Promise<Response> {
       if (fmt === "anthropic") {
         const req = await request.json();
         const anthReq = formatOpenAIToAnthropic(req);
-        const res = await fetch(`${upstream}/v1/messages`, {
+        const sessionId = resolveSessionId(request, req);
+        const res = await fetch(messagesEndpoint(upstream), {
           method: "POST",
-          headers: anthropicHeaders(request, key!),
+          headers: anthropicHeaders(request, key!, sessionId),
           body: JSON.stringify(anthReq),
         });
         if (!res.ok) return upstreamErrorResponse(res, await res.text());
@@ -166,10 +237,12 @@ async function handleRequest(request: Request): Promise<Response> {
       }
 
       // Pass-through to OpenAI upstream
-      const res = await fetch(`${upstream}/chat/completions`, {
+      const rawBody = await request.text();
+      const sessionId = resolveSessionId(request, parseJsonBody(rawBody));
+      const res = await fetch(chatEndpoint(upstream), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${key}` },
-        body: await request.text(),
+        headers: openaiHeaders(key!, sessionId),
+        body: rawBody,
       });
       return res;
   }
@@ -180,14 +253,15 @@ async function handleRequest(request: Request): Promise<Response> {
       const err = validateApiKey(key);
       if (err) return authErrorResponse(err);
 
+      const sessionId = resolveSessionId(request);
       const res = fmt === "anthropic"
-        ? await fetch(`${upstream}/v1/models`, {
+        ? await fetch(modelsEndpoint(upstream, "anthropic"), {
             method: "GET",
-            headers: anthropicHeaders(request, key),
+            headers: anthropicHeaders(request, key!, sessionId),
           })
-        : await fetch(`${upstream}/models`, {
+        : await fetch(modelsEndpoint(upstream, "openai"), {
             method: "GET",
-            headers: { "Authorization": `Bearer ${key}` },
+            headers: openaiHeaders(key!, sessionId),
       });
       if (!res.ok) return upstreamErrorResponse(res, await res.text());
       return new Response(await res.text(), { headers: { "Content-Type": "application/json" } });
@@ -198,7 +272,8 @@ async function handleRequest(request: Request): Promise<Response> {
     upstream,
     routes: {
       "/go": GO_UPSTREAM,
-      "/zen": ZEN_UPSTREAM,
+      "/zen": CONSOLE_UPSTREAM,
+      "/console": CONSOLE_UPSTREAM,
     },
     endpoints: {
       "/v1/messages": "Anthropic → upstream (translated if upstream=openai)",
