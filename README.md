@@ -2,49 +2,34 @@
 
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cucoleadan/opencode-cowork-proxy)
 
-This project lets Claude use OpenCode Go models, and some OpenCode Zen models.
+This project lets Claude Desktop, Claude Code, and OpenAI-compatible clients use OpenCode Go and OpenCode Console (pay-as-you-go) models.
 
-Claude normally speaks the Anthropic API format. OpenCode Go mostly speaks OpenAI-compatible API format. This small Cloudflare Worker sits in the middle and translates between them.
-
-I covered how to set this up in Claude in [How to Use Claude Code for Free with OpenCode](https://vibestacklab.substack.com/p/how-to-use-claude-code-for-free-with).
+Claude normally speaks the Anthropic API format. OpenCode exposes OpenAI, Anthropic, and Gemini-style endpoints. This small Cloudflare Worker sits in the middle and translates between them so one gateway URL works with any client.
 
 ### Image / Vision Support
 
-When you attach an image in Claude Code and send it through this proxy, the request is automatically routed to **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`), a vision-capable model available on both OpenCode Go and OpenCode Zen. This happens transparently: the proxy detects image blocks in your request, translates them to OpenAI's image format, and overrides the model to DeepSeek V4.1 Flash so the model can actually see the image.
+When you attach an image in Claude Code and send it through this proxy, the request is automatically routed to **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`), a vision-capable model available on both OpenCode Go and OpenCode Console. This happens transparently: the proxy detects image blocks in your request, translates them to OpenAI's image format, and overrides the model to DeepSeek V4.1 Flash so the model can actually see the image.
 
-No configuration needed. It works as long as you have an OpenCode Go or Zen subscription.
+No configuration needed. It works with either an OpenCode Go or Console subscription.
 
 ## Free Models
 
-OpenCode Zen keeps a rotating list of free chat models. These are the ones currently listed for `/zen`, checked against `https://opencode.ai/zen/v1/models` in December 2026.
+Free chat models on OpenCode only work inside the OpenCode client. Requests to the OpenCode API from other clients, including this proxy, return `429 FreeUsageLimitError` or `403` depending on the model and plan.
 
-| Model | Model ID | Input | Output | Cached Read |
-|-------|----------|-------|--------|-------------|
-| Big Pickle | `big-pickle` | Free | Free | Free |
-| DeepSeek V4.1 Flash 1214 Free | `deepseek-v4.1-flash-free` | Free | Free | Free |
-| Flint 1.1 Free | `flint-v1.1-free` | Free | Free | Free |
-| Hy4 flash Free | `hy4-flash-free` | Free | Free | Free |
-| Iceman Free | `iceman-free` | Free | Free | Free |
-| MiMo-V2.6-Flash Free | `mimo-v2.6-flash-free` | Free | Free | Free |
-| Nemotron 3.5 Lightning Free | `nemotron-3.5-lightning-free` | Free | Free | Free |
-| Nemotron 3.5 Super VL Free | `nemotron-3.5-super-vl-free` | Free | Free | Free |
-
-These models are available at `https://opencode.ai/zen/v1/chat/completions` via the `/zen` prefix. Free models are limited-time offers, so check the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints) before relying on one. Free Zen models that use the Responses API (`muse-ember-1.1-free`, `subq-savant-1.4-free`) do not work through this proxy yet.
-
-OpenCode Go also lists two free models, `beam-contributor` and `iceman-contributor-free`. Both use the chat-completions path and work through `/go`.
+Use OpenCode Go or paid Console models with this proxy. If you want the free models, run the OpenCode CLI directly.
 
 ## Set Up In Claude
 
-If you want the fastest working setup, use `mimo-v2.6-flash-free` as the first model.
+If you want a quick working setup, use `glm-5.3-flash` on OpenCode Go.
 
 1. Deploy this Worker to Cloudflare.
 2. Copy your deployed Worker URL.
 3. In Claude, open **Configure third-party Inference**.
 4. Choose the gateway / third-party inference option.
-5. Set the base URL to `YOUR_DEPLOYED_WORKER_URL/zen`.
+5. Set the base URL to `YOUR_DEPLOYED_WORKER_URL/go`.
 6. Set the auth scheme to `x-api-key`.
-7. Paste your OpenCode API key.
-8. Add `mimo-v2.6-flash-free` as the model name.
+7. Paste your OpenCode Go API key.
+8. Add `glm-5.3-flash` as the model name.
 
 Important: do not add `/v1/messages` to the URL. Claude adds that path automatically.
 
@@ -55,12 +40,12 @@ Use these values in Claude's **Configure third-party Inference** screen:
 | Setting | Value |
 |---------|-------|
 | Provider | Gateway / third-party inference gateway |
-| Base URL | `YOUR_DEPLOYED_WORKER_URL/zen` |
+| Base URL | `YOUR_DEPLOYED_WORKER_URL/go` |
 | Auth scheme | `x-api-key` |
-| API key | Your OpenCode API key |
-| Models | Add manually, for example `mimo-v2.6-flash-free` |
+| API key | Your OpenCode Go API key |
+| Models | Add manually, for example `glm-5.3-flash` |
 
-For the default example above, use `/zen` because `mimo-v2.6-flash-free` is a Zen model. Use `/go` for OpenCode Go models instead. Do not add `/v1/messages` yourself. Claude adds the API path automatically.
+Use `/go` for OpenCode Go models. Use `/zen` or `/console` for OpenCode Console models, with a Console API key and workspace balance. Do not add `/v1/messages` yourself. Claude adds the API path automatically.
 
 ## What This Does
 
@@ -72,36 +57,24 @@ You can choose an OpenCode upstream by adding a prefix to the Worker URL:
 |-------------------|----------|
 | no suffix | OpenCode Go |
 | `/go` | OpenCode Go |
-| `/zen` | OpenCode Zen |
+| `/zen` | OpenCode Console (pay-as-you-go) |
+| `/console` | OpenCode Console (pay-as-you-go) |
 
-For example, use `YOUR_DEPLOYED_WORKER_URL/go` for Go models and `YOUR_DEPLOYED_WORKER_URL/zen` for Zen models.
+For example, use `YOUR_DEPLOYED_WORKER_URL/go` for Go models and `YOUR_DEPLOYED_WORKER_URL/zen` for Console models.
 
 It also handles tool calls, streaming, and DeepSeek reasoning output so coding-agent workflows work correctly.
 
-Important: this proxy has been live-tested with `minimax-m3`. Other OpenCode Go models are included from the public OpenCode Go model list, but provider behavior can vary, especially around streaming usage/token accounting.
+This proxy has been live-tested against OpenCode Go with `glm-5.3-flash`, `deepseek-v4.1-flash`, `kimi-k3.1-pro`, `minimax-m3`, `qwen3.8-flash`, `gpt-6-luna`, `claude-haiku-5-5`, `gemini-4-argon`, `grok-4.7`, and `muse-ember-1.1`. Vision routing was verified with `deepseek-v4.1-flash`.
 
-## Important Zen Limitation
+## Model Support
 
-OpenCode Zen support is partial.
+All OpenCode Go and Console text models work through the OpenAI `/chat/completions` path. OpenCode translates each request to the model's native API, so GPT, Claude, Qwen, Gemini, Grok, and Muse models are supported through the same route.
 
-This proxy currently works with Zen models that use the OpenAI-compatible `/chat/completions` endpoint.
+The Native API column in the model table below shows each model's primary API. That is not a restriction on the proxy. OpenCode handles the translation.
 
-Known Zen model categories that should work through `/zen`:
+OpenCode Go requires an `x-opencode-session` header on every request. The Worker sends one on all upstream calls. It forwards the incoming `x-opencode-session` header when present, and otherwise derives a stable session ID from the system prompt and first user message.
 
-| Zen model category | Examples |
-|--------------------|----------|
-| OpenAI-compatible chat models | `minimax-m3`, `minimax-m2.7`, `minimax-m2.5`, `glm-5.3`, `glm-5.3-flash`, `kimi-k3`, `kimi-k3.1-pro`, `deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-fast`, `deepseek-v4.1-flash-ultra-fast`, `qwen3.8-max`, `qwen3.8-omni-flash`, `mistral-large-4`, `amazon-ergo-1.0`, `big-pickle`, `deepseek-v4.1-flash-free`, `flint-v1.1-free`, `hy4-flash-free`, `iceman-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-lightning-free`, `nemotron-3.5-super-vl-free` |
-
-Known Zen model categories that do not work yet through this proxy:
-
-| Zen model category | Why it does not work yet |
-|--------------------|--------------------------|
-| Responses-only models such as `gpt-6-luna`, `gpt-5.6-luna`, `grok-4.7`, `gpt-5.4` | Zen exposes these through `/responses`, and this proxy does not yet translate Anthropic Messages to OpenAI Responses API. |
-| Claude models such as `claude-opus-5-5`, `claude-sonnet-5`, `claude-haiku-5-5` | Zen exposes these through `/messages`; this proxy's `/zen` Claude path currently translates to OpenAI-compatible `/chat/completions`. |
-| Qwen models such as `qwen3.8-flash`, `qwen3.6-plus`, `qwen3.5-plus` | Zen exposes these through `/messages` (Anthropic-compatible), not `/chat/completions`. |
-| Gemini models such as `gemini-4-argon`, `gemini-4-neon`, `gemini-3.8-flash` | Zen exposes these through model-specific endpoints, not the generic chat-completions path used here. |
-
-Use `/go` for OpenCode Go. Use `/zen` only for Zen models listed as OpenAI-compatible chat models in the [OpenCode Zen endpoint docs](https://opencode.ai/docs/zen/#endpoints).
+Free models are not supported through the proxy. OpenCode Go also lists `beam-contributor`, `iceman-contributor-free`, and `subq-savant-1.4-free` as free models. They need workspace privacy settings that allow training on request data, and return `400` without that setting.
 
 ## For Developers (OpenCode Cowork Proxy Worker)
 
@@ -110,10 +83,16 @@ Technically, this is a Cloudflare Worker gateway that lets Anthropic/Claude clie
 The default upstream is [OpenCode Go](https://opencode.ai/docs/go/#endpoints):
 
 ```text
-https://opencode.ai/zen/go/v1
+https://opencode.ai/inference/go
 ```
 
-This means Claude can be configured to use OpenCode Go models through this proxy without additional server-side configuration.
+OpenCode request paths used by this Worker:
+
+| API | Path |
+|-----|------|
+| OpenAI Chat Completions | `/openai/v1/chat/completions` |
+| Anthropic Messages | `/anthropic/v1/messages` |
+| Model discovery | `/openai/v1/models` |
 
 ```text
 Claude / Anthropic SDK  ->  /v1/messages           ->  OpenAI-compatible upstream
@@ -129,20 +108,20 @@ Configure the gateway like this:
 
 | Setting | Value |
 |---------|-------|
-| Base URL | Your deployed Worker URL, or add `/go` or `/zen` |
+| Base URL | Your deployed Worker URL, or add `/go`, `/zen`, or `/console` |
 | Auth scheme | `x-api-key` |
-| API key | Your OpenCode Go API key |
-| Model | Add manually, for example `deepseek-v4-pro` |
+| API key | Your OpenCode Go or Console API key |
+| Model | Add manually, for example `glm-5.3-flash` |
 
 Do not include `/v1/messages` in the Claude base URL. Claude will call `/v1/messages`; the Worker handles that path.
 
-Use `/go` for OpenCode Go subscription models. Use `/zen` only for OpenCode Zen models available through the OpenAI-compatible `/chat/completions` endpoint. Zen GPT `/responses`, Zen Claude `/messages`, and Zen Gemini model-specific endpoints are not supported yet.
+Use `/go` for OpenCode Go subscription models. Use `/zen` or `/console` for paid OpenCode Console models from a workspace with balance.
 
 ### Manual Model Setup
 
 Claude may not discover the OpenCode Go models automatically. Add the model manually in **Configure third-party Inference**.
 
-Common OpenCode Go model IDs, checked against `https://opencode.ai/inference/go/v1/models` in December 2026:
+Common OpenCode Go model IDs, checked against `https://opencode.ai/inference/go/openai/v1/models` in December 2026:
 
 | Model | Model ID | Native API |
 |-------|----------|------------|
@@ -173,11 +152,8 @@ Common OpenCode Go model IDs, checked against `https://opencode.ai/inference/go/
 | Grok 4.7 | `grok-4.7` | Responses |
 | Muse Ember 1.1 | `muse-ember-1.1` | Responses |
 | Gemini 4 Argon | `gemini-4-argon` | Generate Content |
-| Beam Contributor | `beam-contributor` | Chat Completions (free) |
-| Iceman Contributor Free | `iceman-contributor-free` | Chat Completions (free) |
-| SubQ Savant 1.4 Free | `subq-savant-1.4-free` | Responses (free) |
 
-The proxy sends translated requests to the Go `/chat/completions` endpoint. OpenCode's docs state that every Go text model also works through the other API formats via Console translation, so the Native API column shows each model's primary API. Go also lists embedding models and decision models (`systemone`), which this proxy does not expose.
+The proxy sends translated requests to the Go `/openai/v1/chat/completions` endpoint. OpenCode's docs state that every Go text model also works through the other API formats via Console translation, so the Native API column shows each model's primary API. Go also lists embedding models and decision models (`systemone`), which this proxy does not expose.
 
 For the latest list, see the OpenCode Go endpoint docs:
 
@@ -185,7 +161,7 @@ For the latest list, see the OpenCode Go endpoint docs:
 https://opencode.ai/docs/go/#endpoints
 ```
 
-For OpenCode's own config files, model IDs use the `opencode-go/<model-id>` format. For Claude's third-party inference setup through this proxy, use the raw API model ID such as `deepseek-v4-pro`, `kimi-k3.1-pro`, or `minimax-m3`.
+For OpenCode's own config files, model IDs use the `opencode-go/<model-id>` format. For Claude's third-party inference setup through this proxy, use the raw API model ID such as `glm-5.3-flash`, `deepseek-v4.1-flash`, or `minimax-m3`.
 
 ### `claude.json` Example
 
@@ -278,15 +254,6 @@ You can also configure Claude with a `claude.json` gateway entry. Replace the Wo
     },
     {
       "name": "gemini-4-argon"
-    },
-    {
-      "name": "beam-contributor"
-    },
-    {
-      "name": "iceman-contributor-free"
-    },
-    {
-      "name": "subq-savant-1.4-free"
     }
   ]
 }
@@ -308,16 +275,17 @@ Do not deploy this as a normal Node.js web app. `wrangler deploy` builds and pub
 
 ## Configuration
 
-The Worker is zero-config by default. It forwards to OpenCode Go using OpenAI-compatible format. You can also route to OpenCode Zen by adding `/zen` to the Worker URL.
+The Worker is zero-config by default. It forwards to OpenCode Go at `https://opencode.ai/inference/go` using OpenAI-compatible format. You can also route to OpenCode Console by adding `/zen` or `/console` to the Worker URL.
 
 Optional request headers:
 
 | Header | Default | Description |
 |--------|---------|-------------|
-| `x-upstream-url` | `https://opencode.ai/zen/go/v1` | Upstream API base URL |
+| `x-upstream-url` | `https://opencode.ai/inference/go` | Upstream base URL. OpenCode bases use per-API paths. Custom non-OpenCode URLs use `/chat/completions`, `/v1/messages`, or `/models`. |
 | `x-upstream-format` | `openai` | Upstream format: `openai` or `anthropic` |
 | `x-api-key` | required | Upstream API key |
 | `authorization` | optional | `Bearer <key>` also works |
+| `x-opencode-session` | derived | Forwarded to OpenCode Go. If missing, the Worker derives a stable session ID from the system prompt and first user message. |
 | `anthropic-version` | `2023-06-01` | Forwarded when calling Anthropic-compatible upstreams |
 | `anthropic-beta` | unset | Forwarded when calling Anthropic-compatible upstreams |
 
@@ -327,34 +295,35 @@ Prefix routes:
 
 | Path prefix | Upstream base URL |
 |-------------|-------------------|
-| `/go` | `https://opencode.ai/zen/go/v1` |
-| `/zen` | `https://opencode.ai/zen/v1` |
+| `/go` | `https://opencode.ai/inference/go` |
+| `/zen` | `https://opencode.ai/inference` |
+| `/console` | `https://opencode.ai/inference` |
 
 ### Model Name Override
 
 Claude Desktop may reject model names that don't look like Anthropic models (e.g. `claude-sonnet-4-5` or `anthropic/claude-*`). To work around this, embed the real model name in the URL path after the prefix:
 
 ```
-YOUR_DEPLOYED_WORKER_URL/zen/mimo-v2.6-flash-free   # free Zen models
-YOUR_DEPLOYED_WORKER_URL/go/deepseek-v4-pro   # paid Go models
+YOUR_DEPLOYED_WORKER_URL/go/glm-5.3-flash   # paid Go models
+YOUR_DEPLOYED_WORKER_URL/zen/claude-haiku-5-5   # paid Console models
 ```
 
-Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/zen/mimo-v2.6-flash-free/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
+Claude appends `/v1/messages`, so the full request becomes `YOUR_WORKER_URL/go/glm-5.3-flash/v1/messages`. The proxy extracts the model from the path and uses it regardless of what Claude sends in the request body.
 
 **Usage:**
-1. Configure Claude with any Anthropic-looking model name (e.g. `claude-sonnet-4-5-20250514`) — this passes Claude's client-side validation.
-2. Set the base URL to `YOUR_WORKER_URL/zen/REAL_MODEL_ID` (replace `REAL_MODEL_ID` with the actual OpenCode model).
+1. Configure Claude with any Anthropic-looking model name (e.g. `claude-sonnet-4-5-20250514`). This passes Claude's client-side validation.
+2. Set the base URL to `YOUR_WORKER_URL/go/REAL_MODEL_ID` (replace `REAL_MODEL_ID` with the actual OpenCode model).
 3. The proxy silently maps the model for the upstream request.
 4. The response uses the original model name you configured, so Claude sees consistency.
 
 | Setting | Value |
 |---------|-------|
-| Base URL | `YOUR_WORKER_URL/zen/mimo-v2.6-flash-free` |
+| Base URL | `YOUR_WORKER_URL/go/glm-5.3-flash` |
 | Auth scheme | `x-api-key` |
-| API key | Your OpenCode API key |
+| API key | Your OpenCode Go API key |
 | Model | `claude-sonnet-4-5-20250514` (any Anthropic-looking name) |
 
-This works with all Go and Zen models.
+This works with all Go and Console models.
 
 ## API Endpoints
 
@@ -377,7 +346,7 @@ client = OpenAI(
 )
 
 response = client.chat.completions.create(
-    model="deepseek-v4-pro",
+    model="glm-5.3-flash",
     messages=[{"role": "user", "content": "Hello"}],
 )
 ```
@@ -405,10 +374,11 @@ The gateway handles:
 - Streaming SSE in both directions
 - DeepSeek/OpenAI `reasoning_content` as Anthropic `thinking` blocks
 - Prompt cache key injection for OpenAI-style prefix caching
+- Stable `x-opencode-session` headers for OpenCode Go
 
 ## Prompt Caching
 
-When translating Anthropic to OpenAI, the gateway injects a `prompt_cache_key` derived from a hash of the system prompt. This keeps requests with the same system prompt routed to the same backend node when the upstream supports OpenAI-style prefix caching.
+When translating Anthropic to OpenAI, the gateway injects a `prompt_cache_key` derived from a hash of the system prompt. The same system prompt also produces a stable session ID when the client does not send `x-opencode-session`. This keeps requests with the same system prompt routed to the same backend node when the upstream supports OpenAI-style prefix caching.
 
 Cache hit tokens from OpenAI-compatible usage metadata are mapped back to Anthropic's `cache_read_input_tokens` field.
 
@@ -426,7 +396,7 @@ Project structure:
 src/
 ├── index.ts                          Main Worker router and auth gate
 ├── auth.ts                           API key extraction and validation
-├── cache.ts                          Prompt cache key utilities
+├── cache.ts                          Prompt cache key and session ID utilities
 └── translate/
     ├── request/                      Request translators
     ├── response/                     Response translators
@@ -439,12 +409,6 @@ test/
 ├── response.test.ts
 └── stream.test.ts
 ```
-
-## Community Resources
-
-Community-maintained projects that complement this proxy. These are independently maintained by their respective authors.
-
-- [claude-cowork-local](https://github.com/a-a-borodin/claude-cowork-local) - A local wrapper that helps avoid shared Cloudflare IP rate limits when using the free Zen tier.
 
 ## License
 
